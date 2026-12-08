@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 190" width="920" height="190" role="img" aria-label="Warm Sage and Linen Light and Dark Color System">
+  <!-- Light Mode Row -->
+  <rect x="2" y="2" width="916" height="88" rx="14" fill="#F4F5F0" stroke="#DCE0D5" stroke-width="1.5"/>
+  <text x="20" y="26" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11" font-weight="700" letter-spacing="1.4" fill="#4A6B5D">
+    LIGHT MODE (DEFAULT): WARM SAGE &amp; LINEN
+  </text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">
+    <rect x="20" y="38" width="134" height="38" rx="8" fill="#FAFBF8" stroke="#DCE0D5"/>
+    <text x="30" y="54" fill="#232B24" font-weight="700">Card</text>
+    <text x="30" y="69" fill="#556157">#FAFBF8</text>
+
+    <rect x="166" y="38" width="134" height="38" rx="8" fill="#EAECE4" stroke="#DCE0D5"/>
+    <text x="176" y="54" fill="#232B24" font-weight="700">Stone Track</text>
+    <text x="176" y="69" fill="#556157">#EAECE4</text>
+
+    <rect x="312" y="38" width="134" height="38" rx="8" fill="#4A6B5D"/>
+    <text x="322" y="54" fill="#FAFBF8" font-weight="700">Focus Sage</text>
+    <text x="322" y="69" fill="#E1EAE5">#4A6B5D</text>
+
+    <rect x="458" y="38" width="134" height="38" rx="8" fill="#4E6E80"/>
+    <text x="468" y="54" fill="#FAFBF8" font-weight="700">Short Break</text>
+    <text x="468" y="69" fill="#E4EEF4">#4E6E80</text>
+
+    <rect x="604" y="38" width="134" height="38" rx="8" fill="#7D6652"/>
+    <text x="614" y="54" fill="#FAFBF8" font-weight="700">Long Break</text>
+    <text x="614" y="69" fill="#EFE7E0">#7D6652</text>
+
+    <rect x="750" y="38" width="148" height="38" rx="8" fill="#A8544E"/>
+    <text x="760" y="54" fill="#FAFBF8" font-weight="700">Terracotta</text>
+    <text x="760" y="69" fill="#F5E3E1">#A8544E</text>
+  </g>
+
+  <!-- Dark Mode Row -->
+  <rect x="2" y="100" width="916" height="88" rx="14" fill="#161A17" stroke="#2D3530" stroke-width="1.5"/>
+  <text x="20" y="124" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11" font-weight="700" letter-spacing="1.4" fill="#7BA190">
+    DARK MODE (NIGHT): DEEP MOSS 1:1 PAIRING
+  </text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">
+    <rect x="20" y="136" width="134" height="38" rx="8" fill="#1E2420" stroke="#2D3530"/>
+    <text x="30" y="152" fill="#E4E8E3" font-weight="700">Card</text>
+    <text x="30" y="167" fill="#9AA69C">#1E2420</text>
+
+    <rect x="166" y="136" width="134" height="38" rx="8" fill="#272F2A" stroke="#2D3530"/>
+    <text x="176" y="152" fill="#E4E8E3" font-weight="700">Moss Track</text>
+    <text x="176" y="167" fill="#9AA69C">#272F2A</text>
+
+    <rect x="312" y="136" width="134" height="38" rx="8" fill="#7BA190"/>
+    <text x="322" y="152" fill="#131815" font-weight="700">Focus Sage</text>
+    <text x="322" y="167" fill="#1E2A24">#7BA190</text>
+
+    <rect x="458" y="136" width="134" height="38" rx="8" fill="#7A9EB3"/>
+    <text x="468" y="152" fill="#131815" font-weight="700">Short Break</text>
+    <text x="468" y="167" fill="#1D2930">#7A9EB3</text>
+
+    <rect x="604" y="136" width="134" height="38" rx="8" fill="#B0947D"/>
+    <text x="614" y="152" fill="#131815" font-weight="700">Long Break</text>
+    <text x="614" y="167" fill="#2B221B">#B0947D</text>
+
+    <rect x="750" y="136" width="148" height="38" rx="8" fill="#D07A74"/>
+    <text x="760" y="152" fill="#131815" font-weight="700">Terracotta</text>
+    <text x="760" y="167" fill="#321B19">#D07A74</text>
+  </g>
+</svg>
