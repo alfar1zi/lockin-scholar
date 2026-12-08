@@ -62,17 +62,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val vm: MainViewModel = koinViewModel()
-            val state by vm.uiState.collectAsState()
-            val darkTheme = state.settings.darkModeEnabled
-            LockInTheme(darkTheme = darkTheme) {
+            LockInTheme {
                 val view = LocalView.current
                 val bgArgb = LockInColors.Bg.toArgb()
                 SideEffect {
+                    @Suppress("DEPRECATION")
                     window.statusBarColor = bgArgb
+                    @Suppress("DEPRECATION")
                     window.navigationBarColor = bgArgb
                     val ctrl = WindowCompat.getInsetsController(window, view)
-                    ctrl.isAppearanceLightStatusBars = !darkTheme
-                    ctrl.isAppearanceLightNavigationBars = !darkTheme
+                    ctrl.isAppearanceLightStatusBars = true
+                    ctrl.isAppearanceLightNavigationBars = true
                 }
                 LockInRoot(vm = vm)
             }
@@ -187,13 +187,13 @@ private fun LockInRoot(vm: MainViewModel = koinViewModel()) {
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.28f to LockInColors.Bg.copy(alpha = 0.45f),
-                        0.58f to LockInColors.Bg.copy(alpha = 0.88f),
-                        0.82f to LockInColors.Bg,
+                        0.22f to LockInColors.Bg.copy(alpha = 0.65f),
+                        0.50f to LockInColors.Bg.copy(alpha = 0.96f),
+                        0.72f to LockInColors.Bg,
                         1.0f to LockInColors.Bg
                     )
                 )
-                .padding(top = 14.dp)
+                .padding(top = 24.dp)
         ) {
             FloatingNavPill(
                 items = navItems,

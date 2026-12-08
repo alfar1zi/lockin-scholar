@@ -23,10 +23,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,11 +44,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -78,48 +85,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.lockin.app.R
 import com.lockin.app.service.PdfAndDocumentManager
 import com.lockin.app.ui.theme.LockInColors
-
-private const val OPAL_MINERAL_ORB_AGSL = """
-uniform float2 uRes;
-uniform float uTime;
-uniform float uActive;
-
-half4 main(float2 fragCoord) {
-    float2 uv = (fragCoord - 0.5 * uRes) / min(uRes.x, uRes.y);
-    float d = length(uv);
-    if (d > 0.47) return half4(0.0);
-
-    float z = sqrt(max(0.0001, 0.2209 - d * d));
-    float3 n = normalize(float3(uv.x, uv.y, z));
-
-    // Iridescent mineral caustic waves inspired by Opal's obsidian + opal gem palette
-    float w1 = sin(uv.x * 5.2 + uTime * 0.9 + cos(uv.y * 4.4 - uTime * 0.7));
-    float w2 = cos(uv.y * 5.8 - uTime * 1.1 + sin(uv.x * 3.8 + uTime * 0.6));
-    float fresnel = pow(1.0 - max(n.z, 0.0), 2.1);
-
-    float3 obsidian = float3(0.045, 0.045, 0.052);
-    float3 brass = float3(0.88, 0.66, 0.28);     // #DFA947
-    float3 champagne = float3(0.97, 0.83, 0.53); // #F7D488
-    float3 warmBronze = float3(0.66, 0.46, 0.12);// #A8761F
-    float3 ivory = float3(0.96, 0.96, 0.95);     // #F5F5F4
-
-    float activeBoost = mix(0.65, 1.18, uActive);
-    float3 col = obsidian;
-    col += mix(brass, champagne, 0.5 + 0.5 * w1) * (0.24 + 0.20 * w1) * (0.35 + 0.65 * fresnel) * activeBoost;
-    col += mix(warmBronze, ivory, 0.5 + 0.5 * w2) * (0.14 + 0.12 * w2) * (0.30 + 0.70 * fresnel) * activeBoost;
-
-    // Glass specular reflection upper-left
-    float3 lightDir = normalize(float3(-0.48, -0.56, 0.68));
-    float spec = pow(max(dot(n, lightDir), 0.0), 28.0);
-    col += float3(1.0, 0.98, 0.94) * spec * 0.68;
-
-    // Crisp monochrome champagne rim glow
-    col += mix(brass, champagne, fresnel) * pow(fresnel, 3.2) * 0.45 * activeBoost;
-
-    float edgeAlpha = smoothstep(0.47, 0.445, d);
-    return half4(col, edgeAlpha);
-}
-"""
 
 @Composable
 fun PhosphorIcon(
@@ -211,8 +176,8 @@ fun OpalFocusOrb(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // Filled calm arc (smooth 500ms phase shift, zero flashing)
-            val sweep = if (isActive) animatedProgress.coerceAtLeast(0.015f) else animatedProgress
+            // Filled calm arc (0% when idle so there is no distracting sliver at 12 o'clock)
+            val sweep = if (isActive) animatedProgress.coerceAtLeast(0.015f) else 0f
             if (sweep > 0.005f) {
                 drawArc(
                     color = ringColor,
@@ -229,11 +194,11 @@ fun OpalFocusOrb(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = centerLabel,
-                style = MaterialTheme.typography.displaySmall,
+                style = if (size >= 200.dp) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displaySmall,
                 color = LockInColors.Ink
             )
             if (centerSub.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = centerSub,
                     style = MaterialTheme.typography.labelSmall,
@@ -313,13 +278,15 @@ fun CircularMetricRing(
                 useCenter = false,
                 style = Stroke(width = sw, cap = StrokeCap.Round)
             )
-            drawArc(
-                color = color,
-                startAngle = -90f,
-                sweepAngle = 360f * progress.coerceIn(0.02f, 1f),
-                useCenter = false,
-                style = Stroke(width = sw, cap = StrokeCap.Round)
-            )
+            if (progress > 0.005f) {
+                drawArc(
+                    color = color,
+                    startAngle = -90f,
+                    sweepAngle = 360f * progress.coerceIn(0.02f, 1f),
+                    useCenter = false,
+                    style = Stroke(width = sw, cap = StrokeCap.Round)
+                )
+            }
         }
         Text(
             text = centerText,
@@ -331,21 +298,384 @@ fun CircularMetricRing(
 }
 
 /**
- * Calm Soft Linen / Deep Moss container with crisp 1dp border (#DCE0D5 / #2D3530)
- * instead of heavy drop shadows or noisy glass gradients.
+ * True iOS Large Title screen header (Things 3 / Apple Health aesthetic):
+ * clean 30sp Bold title with optional quiet muted subtitle and single sleek trailing slot.
+ */
+@Composable
+fun IosLargeHeader(
+    title: String,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LockInColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineLarge,
+                color = LockInColors.Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            trailing()
+        }
+    }
+}
+
+/**
+ * Quiet section title with optional right-aligned text action (iOS editorial style).
+ */
+@Composable
+fun IosSectionLabel(
+    title: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = LockInColors.Muted,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = LockInColors.Accent,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onAction() }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+/**
+ * iOS InsetGroupedList container: elevated pure-linen rounded card for clean stacked rows.
+ */
+@Composable
+fun IosInsetGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 2.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.04f),
+                spotColor = Color.Black.copy(alpha = 0.06f)
+            )
+            .clip(shape)
+            .background(LockInColors.Surface)
+            .border(width = 0.75.dp, color = LockInColors.Hairline, shape = shape),
+        content = content
+    )
+}
+
+@Composable
+fun IosGroupDivider(startIndent: Dp = 18.dp) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = startIndent, end = 18.dp)
+            .height(0.65.dp)
+            .background(LockInColors.Hairline)
+    )
+}
+
+/**
+ * Progressive-disclosure row inside an IosInsetGroup:
+ * concise 1-line title + optional subtle subtitle + right-side value + quiet chevron.
+ */
+@Composable
+fun IosDisclosureRow(
+    title: String,
+    subtitle: String? = null,
+    value: String? = null,
+    valueColor: Color = LockInColors.Muted,
+    leadingDotColor: Color? = null,
+    @DrawableRes leadingIconRes: Int? = null,
+    leadingIconTint: Color = LockInColors.Accent,
+    muted: Boolean = false,
+    titleMaxLines: Int = 1,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (leadingIconRes != null) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (muted) LockInColors.SurfaceAlt else LockInColors.AccentBg),
+                contentAlignment = Alignment.Center
+            ) {
+                PhosphorIcon(resId = leadingIconRes, tint = if (muted) LockInColors.Subtle else leadingIconTint, size = 16.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+        } else if (leadingDotColor != null) {
+            Box(
+                modifier = Modifier.size(32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(leadingDotColor)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (muted) LockInColors.Muted else LockInColors.Ink,
+                maxLines = titleMaxLines,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (muted) LockInColors.Subtle else LockInColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (!value.isNullOrBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (muted) LockInColors.Subtle else valueColor,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        PhosphorIcon(resId = R.drawable.ic_caret_right, tint = LockInColors.Subtle, size = 15.dp)
+    }
+}
+
+/**
+ * Android 35 safe ModalBottomSheet wrapper:
+ * guarantees >= 52dp bottom clearance above 3-button or gesture navigation bars
+ * so sheet CTAs and bottom rows are never obscured.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CalmBottomSheet(
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(52.dp)
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        containerColor = LockInColors.SurfacePure,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = navBottom),
+            content = content
+        )
+    }
+}
+
+/**
+ * Clean flat rounded progress bar without Material 3 stop-dots or artificial 0% stubs.
+ */
+@Composable
+fun CalmProgressBar(
+    progress: Float,
+    color: Color = LockInColors.Accent,
+    trackColor: Color = LockInColors.SurfaceAlt,
+    height: Dp = 5.dp,
+    modifier: Modifier = Modifier
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(shape)
+            .background(trackColor)
+    ) {
+        if (clamped > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped)
+                    .fillMaxHeight()
+                    .clip(shape)
+                    .background(color)
+            )
+        }
+    }
+}
+
+/**
+ * Borderless iOS-style secondary text tab row with crisp active underline,
+ * preventing stacked double segmented pill boxes inside Focus sub-screens.
+ */
+@Composable
+fun QuietSubTabRow(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEachIndexed { idx, label ->
+            val selected = idx == selectedIndex
+            Column(
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onSelect(idx) }
+                    )
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) LockInColors.Ink else LockInColors.Subtle,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(5.dp))
+                Box(
+                    modifier = Modifier
+                        .width(if (selected) 22.dp else 0.dp)
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(LockInColors.Accent)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Ultra-clean 1-line contextual pill banner (for pending diagnostic or app update)
+ * instead of multi-paragraph alert boxes.
+ */
+@Composable
+fun IosSlimBanner(
+    title: String,
+    badge: String,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(LockInColors.AccentBg)
+            .border(0.75.dp, LockInColors.Accent.copy(alpha = 0.22f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(LockInColors.Accent)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = LockInColors.AccentHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.labelMedium,
+                color = LockInColors.Accent,
+                fontWeight = FontWeight.SemiBold
+            )
+            PhosphorIcon(R.drawable.ic_caret_right, tint = LockInColors.Accent, size = 14.dp)
+        }
+    }
+}
+
+/**
+ * Calm Soft Linen container with whisper-quiet 0.75dp hairline and subtle ambient elevation.
  */
 @Composable
 fun BentoTile(
     modifier: Modifier = Modifier,
     containerColor: Color = LockInColors.Surface,
     accentGlow: Color? = null,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 22.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val borderColor = if (accentGlow == LockInColors.Urgent) {
-        LockInColors.Urgent.copy(alpha = 0.40f)
+        LockInColors.Urgent.copy(alpha = 0.35f)
     } else {
         LockInColors.Hairline
     }
@@ -363,9 +693,15 @@ fun BentoTile(
                 scaleX = scale
                 scaleY = scale
             }
+            .shadow(
+                elevation = 2.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.04f),
+                spotColor = Color.Black.copy(alpha = 0.06f)
+            )
             .clip(shape)
             .background(containerColor)
-            .border(width = 1.dp, color = borderColor, shape = shape)
+            .border(width = 0.75.dp, color = borderColor, shape = shape)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -375,7 +711,7 @@ fun BentoTile(
                     )
                 } else Modifier
             )
-            .padding(16.dp),
+            .padding(18.dp),
         content = content
     )
 }
@@ -402,6 +738,7 @@ fun LiquidGlassPrimaryButton(
     )
     val bgColor by animateColorAsState(
         targetValue = when {
+            !enabled -> Color(0xFF7B8E83)
             destructive -> LockInColors.Urgent
             pressed -> LockInColors.AccentPressed
             else -> LockInColors.Accent
@@ -416,7 +753,6 @@ fun LiquidGlassPrimaryButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (enabled) 1f else 0.50f
             }
             .clip(shape)
             .background(bgColor)
@@ -515,7 +851,7 @@ fun SegmentedPillBar(
                 label = "segTabScale"
             )
             val tabBg by animateColorAsState(
-                targetValue = if (selected) LockInColors.Surface else Color.Transparent,
+                targetValue = if (selected) LockInColors.SurfacePure else Color.Transparent,
                 animationSpec = tween(durationMillis = 160, easing = EmilEaseOut),
                 label = "segTabBg"
             )
@@ -527,24 +863,29 @@ fun SegmentedPillBar(
             Box(
                 modifier = Modifier
                     .then(if (evenFit) Modifier.weight(1f) else Modifier)
-                    .defaultMinSize(minHeight = 38.dp)
+                    .defaultMinSize(minHeight = 36.dp)
                     .graphicsLayer {
                         scaleX = tabScale
                         scaleY = tabScale
                     }
-                    .clip(tabShape)
-                    .background(tabBg)
                     .then(
                         if (selected) {
-                            Modifier.border(width = 1.dp, color = LockInColors.Hairline, shape = tabShape)
+                            Modifier.shadow(
+                                elevation = 2.dp,
+                                shape = tabShape,
+                                ambientColor = Color.Black.copy(alpha = 0.06f),
+                                spotColor = Color.Black.copy(alpha = 0.08f)
+                            )
                         } else Modifier
                     )
+                    .clip(tabShape)
+                    .background(tabBg)
                     .clickable(
                         interactionSource = tabInteraction,
                         indication = null,
                         onClick = { onSelect(idx) }
                     )
-                    .padding(horizontal = if (evenFit) 6.dp else 14.dp, vertical = 9.dp),
+                    .padding(horizontal = if (evenFit) 6.dp else 14.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -571,18 +912,18 @@ fun FloatingNavPill(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .height(68.dp)
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .height(64.dp)
             .shadow(
-                elevation = if (LockInColors.isDark) 10.dp else 6.dp,
+                elevation = 8.dp,
                 shape = dockShape,
-                ambientColor = Color.Black.copy(alpha = if (LockInColors.isDark) 0.45f else 0.10f),
-                spotColor = Color.Black.copy(alpha = if (LockInColors.isDark) 0.55f else 0.14f)
+                ambientColor = Color.Black.copy(alpha = 0.07f),
+                spotColor = Color.Black.copy(alpha = 0.10f)
             )
             .clip(dockShape)
-            .background(LockInColors.Surface)
-            .border(width = 1.dp, color = LockInColors.Hairline, shape = dockShape)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .background(LockInColors.SurfacePure)
+            .border(width = 0.75.dp, color = LockInColors.Hairline, shape = dockShape)
+            .padding(horizontal = 7.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEachIndexed { idx, (label, iconRes) ->

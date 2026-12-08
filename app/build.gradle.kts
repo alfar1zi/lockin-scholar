@@ -21,8 +21,8 @@ val ksPass = System.getenv("LOCKIN_KEYSTORE_PASSWORD") ?: releaseSigningProps.ge
 val ksAlias = System.getenv("LOCKIN_KEY_ALIAS") ?: releaseSigningProps.getProperty("keyAlias")
 val ksKeyPass = System.getenv("LOCKIN_KEY_PASSWORD") ?: releaseSigningProps.getProperty("keyPassword")
 
-val resolvedVersionName = System.getenv("LOCKIN_VERSION_NAME")?.removePrefix("v")?.ifBlank { null } ?: "2.0.0"
-val resolvedVersionCode = System.getenv("LOCKIN_VERSION_CODE")?.toIntOrNull() ?: 20000
+val resolvedVersionName = System.getenv("LOCKIN_VERSION_NAME")?.removePrefix("v")?.ifBlank { null } ?: "2.1.0"
+val resolvedVersionCode = System.getenv("LOCKIN_VERSION_CODE")?.toIntOrNull() ?: 20100
 
 android {
     namespace = "com.lockin.app"

@@ -49,14 +49,8 @@ object PracticeAndPromptGenerator {
         val targetNode = preferredNodeId?.takeIf { it.isNotBlank() } ?: report.weakestNodeId
         val raw = generateMathOrPhysicsProblem(targetNode, seed)
         val extraTip = report.coachingRules.firstOrNull() ?: report.adaptiveFocusNote
-        val adaptedQuestion = when (report.recommendedDifficulty) {
-            "ZERO_START" -> "[TAHAP PONDASI NOL · PAKAI HINT BERTAHAP] ${raw.question}"
-            "OLYMPIC_SPEED" -> "[SPEED DRILL <=35s] ${raw.question}"
-            "FOUNDATION" -> "[PONDASI TERPANDU] ${raw.question}"
-            else -> raw.question
-        }
         return raw.copy(
-            question = adaptedQuestion,
+            question = raw.question,
             difficulty = report.recommendedDifficulty,
             adaptiveTip = extraTip
         )

@@ -61,6 +61,9 @@ import com.lockin.app.ui.MainUiState
 import com.lockin.app.ui.MainViewModel
 import com.lockin.app.ui.components.BentoTile
 import com.lockin.app.ui.components.CircularMetricRing
+import com.lockin.app.ui.components.IosGroupDivider
+import com.lockin.app.ui.components.IosInsetGroup
+import com.lockin.app.ui.components.IosLargeHeader
 import com.lockin.app.ui.components.LiquidGlassButton
 import com.lockin.app.ui.components.LiquidGlassPrimaryButton
 import com.lockin.app.ui.components.OpalMineralBadge
@@ -172,36 +175,26 @@ fun ScholarshipsScreen(state: MainUiState, vm: MainViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(LockInColors.Bg)
-            .padding(horizontal = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { Spacer(Modifier.height(6.dp)) }
-
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OpalMineralBadge(iconRes = R.drawable.ic_graduation, accent = LockInColors.Accent, size = 40.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text("PERCEPTION & AUTONOMY", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                        Text("Beasiswa", style = MaterialTheme.typography.headlineMedium, color = LockInColors.Ink)
+            IosLargeHeader(
+                title = "Beasiswa",
+                trailing = {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(LockInColors.Surface)
+                            .border(0.75.dp, LockInColors.Hairline, CircleShape)
+                            .clickable { showFeedDialog = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PhosphorIcon(R.drawable.ic_refresh, contentDescription = "Sync Feed", tint = LockInColors.Accent, size = 16.dp)
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(LockInColors.Surface)
-                        .clickable { showFeedDialog = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    PhosphorIcon(R.drawable.ic_refresh, contentDescription = "Sync Feed", tint = LockInColors.Accent, size = 17.dp)
-                }
-            }
+            )
         }
 
         if (state.settings.lastFeedStatus.isNotBlank()) {
@@ -212,7 +205,7 @@ fun ScholarshipsScreen(state: MainUiState, vm: MainViewModel) {
 
         item {
             SegmentedPillBar(
-                options = listOf("Cocok (${state.evaluatedScholarships.size})", "Kalender", "Siap (${eligibleList.size})", "Vault"),
+                options = listOf("Target", "Kalender", "Siap", "Vault"),
                 selectedIndex = activeTab,
                 onSelect = { activeTab = it }
             )
@@ -221,70 +214,55 @@ fun ScholarshipsScreen(state: MainUiState, vm: MainViewModel) {
         when (activeTab) {
             0, 2 -> {
                 val list = if (activeTab == 0) state.evaluatedScholarships else eligibleList
-                items(list, key = { it.scholarship.id }) { ev ->
-                    val sch = ev.scholarship
-                    val ringColor = if (ev.isEligibleNow) LockInColors.AccentHi else LockInColors.Muted
+                item {
+                    IosInsetGroup {
+                        list.forEachIndexed { idx, ev ->
+                            val sch = ev.scholarship
+                            val ringColor = if (ev.isEligibleNow) LockInColors.Accent else LockInColors.Subtle
+                            val metaLine = buildString {
+                                append(sch.country)
+                                if (ev.daysRemaining >= 0) append(" · ${ev.daysRemaining}h lagi")
+                                else append(" · ${ev.docsReadyCount}/${ev.docsTotalCount} berkas")
+                            }
 
-                    BentoTile(
-                        accentGlow = if (ev.daysRemaining in 0..55 || sch.targetTier == "DREAM_REACH") LockInColors.Accent else null,
-                        onClick = { selectedScholarshipId = sch.id }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            UniversityCrestBadge(sch.id)
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    StatusPill("#${sch.priorityRank} | ${sch.country}")
-                                    if (sch.acceptanceRatePct > 0.0) {
-                                        StatusPill(
-                                            "~${if (sch.acceptanceRatePct % 1.0 == 0.0) sch.acceptanceRatePct.toInt() else sch.acceptanceRatePct}%",
-                                            fg = LockInColors.Ink,
-                                            bg = LockInColors.SurfaceAlt
-                                        )
-                                    }
-                                    if (ev.daysRemaining >= 0) {
-                                        Text(
-                                            text = "${ev.daysRemaining}d",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = LockInColors.AccentHi,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedScholarshipId = sch.id }
+                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                UniversityCrestBadge(sch.id)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = sch.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = LockInColors.Ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = metaLine,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = LockInColors.Muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Spacer(Modifier.height(5.dp))
-                                Text(sch.name, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(sch.program, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.height(3.dp))
-                                val statusLine = when {
-                                    ev.isEligibleNow -> "${ev.docsReadyCount}/${ev.docsTotalCount} · Siap"
-                                    sch.targetTier == "DREAM_REACH" -> "Target · ${WibTimeConverter.convertWindowToWib(sch.deadlineApprox)}"
-                                    else -> "${ev.docsReadyCount}/${ev.docsTotalCount} · Belum lengkap"
-                                }
-                                Text(
-                                    text = statusLine,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (ev.isEligibleNow) LockInColors.Good else LockInColors.Accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                Spacer(Modifier.width(10.dp))
+                                CircularMetricRing(
+                                    progress = ev.readinessPercent / 100f,
+                                    color = ringColor,
+                                    size = 40.dp,
+                                    strokeWidth = 3.5.dp,
+                                    centerText = "${ev.readinessPercent}%"
                                 )
                             }
-                            Spacer(Modifier.width(10.dp))
-                            CircularMetricRing(
-                                progress = ev.readinessPercent / 100f,
-                                color = ringColor,
-                                size = 46.dp,
-                                centerText = "${ev.readinessPercent}%"
-                            )
+                            if (idx < list.lastIndex) {
+                                IosGroupDivider(startIndent = 76.dp)
+                            }
                         }
                     }
                 }

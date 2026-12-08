@@ -25,42 +25,42 @@
 
 ## Interface Highlights
 
-Curated views from Android 15 (API 35) showing the **Warm Sage & Linen** light theme (default), **Deep Moss** night mode, calm Pomodoro phase ring, Speaking Lab, 8-factor Academic Writing audit, and BKT cognitive mastery map.
+Curated views from Android 15 (API 35) showing the **Light-Only Warm Sage & Linen** minimalist interface with progressive disclosure via bottom sheets (`Today`, `Focus`, `Speaking`, `Mastery`, `Beasiswa`, and `Recap`).
 
 <div align="center">
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/today-light.png" alt="Today Dashboard Light" width="230" /><br />
-      <strong>Today &amp; Live BKT Guidance</strong><br />
-      <sub>Warm Sage &amp; Linen (Light Default)</sub>
+      <img src="docs/screenshots/today-minimal.png" alt="Today Minimalist Dashboard" width="230" /><br />
+      <strong>Today</strong><br />
+      <sub>Hero Focus Ring, Metrics &amp; Grouped Schedule</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/today-dark.png" alt="Today Dashboard Dark" width="230" /><br />
-      <strong>Night Study Mode</strong><br />
-      <sub>Deep Moss 1:1 Low-Glare Mapping</sub>
+      <img src="docs/screenshots/focus-pomodoro.png" alt="Zen Pomodoro Focus Ring" width="230" /><br />
+      <strong>Focus Timer</strong><br />
+      <sub>7dp Stroke, Tabular Nums, Borderless Sub-Tabs</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/focus-pomodoro.png" alt="Pomodoro Focus Ring" width="230" /><br />
-      <strong>Calm Pomodoro Ring</strong><br />
-      <sub>7dp Stroke, Tabular Nums, 500ms Phase Shift</sub>
+      <img src="docs/screenshots/speaking-lab.png" alt="Minimalist Speaking Lab" width="230" /><br />
+      <strong>Speaking &amp; Oral Lab</strong><br />
+      <sub>Clean Prompt Stage &amp; Sheet-Based 8-Factor Audit</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/speaking-lab.png" alt="Speaking Lab and Oral DSP" width="230" /><br />
-      <strong>Speaking &amp; Oral Math Lab</strong><br />
-      <sub>On-Device DSP, Stumble &amp; Filler Detection</sub>
+      <img src="docs/screenshots/mastery-minimal.png" alt="Mastery Grouped List" width="230" /><br />
+      <strong>Mastery</strong><br />
+      <sub>Prerequisite Locks &amp; BKT Topic Sheets</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/writing-audit.png" alt="8-Factor Academic Writing Audit" width="230" /><br />
-      <strong>8-Factor Writing Audit</strong><br />
-      <sub>IELTS Task 2 &amp; Research Essay Diagnostics</sub>
+      <img src="docs/screenshots/scholarships-minimal.png" alt="Scholarships Minimalist List" width="230" /><br />
+      <strong>Beasiswa</strong><br />
+      <sub>Inset Grouped Targets &amp; Readiness Rings</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/bkt-mastery.png" alt="BKT Cognitive Mastery Map" width="230" /><br />
-      <strong>BKT &amp; Retention Map</strong><br />
-      <sub>Mastery Probabilities &amp; Weakness Engine</sub>
+      <img src="docs/screenshots/recap-minimal.png" alt="Recap Analytics and Chart" width="230" /><br />
+      <strong>Recap</strong><br />
+      <sub>Apple Health KPI Grid, Clean Chart &amp; System Sheets</sub>
     </td>
   </tr>
 </table>
@@ -191,22 +191,23 @@ sequenceDiagram
 
 ---
 
-## Design System: Warm Sage & Linen
+## Design System: Warm Sage & Linen (Light-Only iOS Minimalism)
 
-Designed specifically for long multi-hour study sessions without harsh white glare or red timer anxiety.
+Designed specifically for calm, long multi-hour study sessions without harsh pure-white glare or text-heavy dashboard clutter.
 
-| Token Role | Light Mode (Default) | Dark Mode (Night 1:1) | Usage |
-| :--- | :--- | :--- | :--- |
-| **Canvas** | `#F4F5F0` | `#161A17` | Low-glare Warm Alabaster / Deep Moss background |
-| **Card Surface** | `#FAFBF8` | `#1E2420` | Soft Linen containers with crisp 1dp border (`#DCE0D5` / `#2D3530`) |
-| **Track / Nested** | `#EAECE4` | `#272F2A` | Timer track, secondary controls, muted inputs |
-| **Focus Ring & CTA** | `#4A6B5D` | `#7BA190` | Deep Calm Sage active focus state and primary buttons |
-| **Short Break Ring** | `#4E6E80` | `#7A9EB3` | Muted Slate Blue 5-minute rest transition |
-| **Long Break Ring** | `#7D6652` | `#B0947D` | Warm Clay extended rest transition |
-| **Destructive** | `#A8544E` | `#D07A74` | Dusty Terracotta delete / danger actions |
+| Token Role | Hex | Usage |
+| :--- | :--- | :--- |
+| **Canvas** | `#F4F5F0` | Low-glare Warm Alabaster background |
+| **Card Surface** | `#FAFBF8` | Soft Linen containers with whisper-thin `0.75dp` border (`#E2E5DC`) |
+| **Pure Sheet / Active Thumb** | `#FFFFFF` | Elevated bottom sheets and active segmented control thumb |
+| **Track / Secondary** | `#EAECE4` | Warm Stone timer track, neutral Pause/Reset controls, muted inputs |
+| **Focus Ring & Primary CTA** | `#4A6B5D` | Deep Calm Sage single locked accent color |
+| **Short Break Ring** | `#4E6E80` | Muted Slate Blue 5-minute rest transition |
+| **Long Break Ring** | `#7D6652` | Warm Clay extended rest transition |
+| **Destructive** | `#A8544E` | Dusty Terracotta delete / stop actions |
 
-- **Calm category coding**: Single muted label with a 6dp dot indicator instead of multi-colored noisy cards.
-- **Tabular numerals**: Timer digits enforce `tnum` font features so horizontal width never jitters each second.
+- **Progressive disclosure first**: Outer screens keep only one clear focal point and scannable `IosInsetGroup` rows; all 8-factor audits, hints, phrasebanks, BKT details, backups, and update controls open smoothly inside bottom sheets on tap.
+- **Tabular numerals**: Timer digits and metrics enforce `tnum` font features so horizontal width never jitters each second.
 - **No flashing completion alerts**: Ring transitions smoothly over 500ms (`EmilEaseInOut`) between Focus, Short Break, and Long Break.
 
 ---

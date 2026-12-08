@@ -1,7 +1,5 @@
 package com.lockin.app.ui.today
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,11 +14,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,9 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,17 +48,23 @@ import com.lockin.app.domain.WibTimeConverter
 import com.lockin.app.ui.MainUiState
 import com.lockin.app.ui.MainViewModel
 import com.lockin.app.ui.components.BentoTile
-import com.lockin.app.ui.components.CircularMetricRing
+import com.lockin.app.ui.components.CalmBottomSheet
+import com.lockin.app.ui.components.CalmProgressBar
+import com.lockin.app.ui.components.IosGroupDivider
+import com.lockin.app.ui.components.IosInsetGroup
+import com.lockin.app.ui.components.IosLargeHeader
+import com.lockin.app.ui.components.IosSectionLabel
+import com.lockin.app.ui.components.IosSlimBanner
 import com.lockin.app.ui.components.LiquidGlassButton
 import com.lockin.app.ui.components.LiquidGlassPrimaryButton
 import com.lockin.app.ui.components.OpalFocusOrb
 import com.lockin.app.ui.components.PhosphorIcon
-import com.lockin.app.ui.components.ScratchpadCanvasDialog
 import com.lockin.app.ui.components.StatusPill
-import com.lockin.app.ui.components.SubjectDotLabel
 import com.lockin.app.ui.components.dayOfWeekLabel
 import com.lockin.app.ui.components.formatMinuteOfDay
 import com.lockin.app.ui.theme.LockInColors
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,9 +76,13 @@ fun TodayScreen(
     onNavigateToScholarships: () -> Unit
 ) {
     val nowEpoch = System.currentTimeMillis()
-    val todayDow = WibTimeConverter.toWibDate(nowEpoch).dayOfWeek.value
+    val wibDate = remember(nowEpoch / 60_000L) { WibTimeConverter.toWibDate(nowEpoch) }
+    val todayDow = wibDate.dayOfWeek.value
+    val dateSubtitle = remember(wibDate) {
+        val monthShort = wibDate.format(DateTimeFormatter.ofPattern("d MMM", Locale("id", "ID")))
+        "${dayOfWeekLabel(todayDow)}, $monthShort"
+    }
     val todaySchedules = state.recommendedTodaySchedule
-    val ieltsDays = ((1806278400000L - nowEpoch) / 86_400_000L).coerceAtLeast(0)
     val eligibleList = state.evaluatedScholarships.filter { it.isEligibleNow }
     val nearest = eligibleList.firstOrNull() ?: state.evaluatedScholarships.firstOrNull()
     val shieldActive = state.settings.focusShieldManualOn || state.timer.isRunning
@@ -85,241 +90,123 @@ fun TodayScreen(
     val updateState by vm.appUpdateState.collectAsState()
 
     var selectedTimelineBlock by remember { mutableStateOf<StudyScheduleBlockEntity?>(null) }
+    var showBktSheet by remember { mutableStateOf(false) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
 
     val timerProgress = if (state.timer.isRunning && state.timer.totalSeconds > 0) {
         (state.timer.totalSeconds - state.timer.remainingSeconds).toFloat() / state.timer.totalSeconds.toFloat()
-    } else if (shieldActive) 1f else 0.20f
+    } else if (shieldActive) 1f else 0.16f
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(LockInColors.Bg)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 20.dp),
         contentPadding = PaddingValues(bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        item { Spacer(Modifier.height(6.dp)) }
-
-        // Header Row
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("PERCEPTION & AUTONOMY", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                    Text("Lock-In", style = MaterialTheme.typography.headlineMedium, color = LockInColors.Ink)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(LockInColors.Surface)
-                            .border(1.dp, LockInColors.Hairline, RoundedCornerShape(50))
-                            .clickable { vm.setDarkModeEnabled(!state.settings.darkModeEnabled) }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (state.settings.darkModeEnabled) "Malam" else "Siang",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = LockInColors.Muted,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(LockInColors.Surface)
-                            .border(1.dp, LockInColors.Hairline, RoundedCornerShape(50))
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PhosphorIcon(R.drawable.ic_fire, tint = LockInColors.Amber, size = 15.dp)
-                        Spacer(Modifier.width(4.dp))
-                        Text("${streak}d", style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink, fontWeight = FontWeight.Bold)
-                    }
+            IosLargeHeader(
+                title = "Today",
+                subtitle = dateSubtitle,
+                trailing = {
+                    // Single calm unified status pill (Streak + Shield)
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(if (shieldActive) LockInColors.AccentBg else LockInColors.Surface)
-                            .border(1.dp, if (shieldActive) LockInColors.Accent.copy(alpha = 0.40f) else LockInColors.Hairline, RoundedCornerShape(50))
+                            .border(
+                                0.75.dp,
+                                if (shieldActive) LockInColors.Accent.copy(alpha = 0.28f) else LockInColors.Hairline,
+                                RoundedCornerShape(50)
+                            )
                             .clickable { onNavigateToBlocker() }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        PhosphorIcon(
-                            resId = if (shieldActive) R.drawable.ic_shield_check else R.drawable.ic_shield,
-                            tint = if (shieldActive) LockInColors.AccentHi else LockInColors.Muted,
-                            size = 15.dp
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            PhosphorIcon(R.drawable.ic_fire, tint = LockInColors.Amber, size = 14.dp)
+                            Text(
+                                text = "${streak} hari",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LockInColors.Ink,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(12.dp)
+                                .background(LockInColors.Hairline)
                         )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = if (shieldActive) "On" else if (state.permissions.allGranted) "Shield" else "Setup",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (shieldActive) LockInColors.AccentHi else LockInColors.Ink
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            PhosphorIcon(
+                                resId = if (shieldActive) R.drawable.ic_shield_check else R.drawable.ic_shield,
+                                tint = if (shieldActive) LockInColors.AccentHi else LockInColors.Muted,
+                                size = 14.dp
+                            )
+                            Text(
+                                text = if (shieldActive) "On" else "Shield",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (shieldActive) LockInColors.AccentHi else LockInColors.Muted,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
-            }
+            )
         }
 
-        // Optional Calm Auto-Update Banner (only shown when a newer GitHub Release exists)
+        // Ultra-slim 1-line contextual banner ONLY when update or initial placement is pending
         updateState.availableUpdate?.let { upd ->
             item {
-                val sessionActive = state.timer.isRunning || state.oralMeter.isRecording
-                BentoTile(accentGlow = LockInColors.Accent) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SubjectDotLabel("UPDATE TERSEDIA · ${upd.tagName}", dotColor = LockInColors.Accent)
-                            StatusPill("Data Aman", fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
-                        }
-                        Text(
-                            text = "Versi ${upd.tagName} siap dipasang tanpa menghapus progres BKT atau rekaman.",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = LockInColors.Ink
-                        )
-                        if (upd.releaseNotes.isNotBlank()) {
-                            Text(
-                                text = upd.releaseNotes,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = LockInColors.Muted,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (updateState.downloading) {
-                            LinearProgressIndicator(
-                                progress = { (updateState.downloadProgress / 100f).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                                color = LockInColors.Accent,
-                                trackColor = LockInColors.SurfaceAlt
-                            )
-                            Text(
-                                text = "Mengunduh & verifikasi SHA-256 (${updateState.downloadProgress}%)...",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LockInColors.Muted
-                            )
-                        } else {
-                            if (sessionActive) {
-                                Text(
-                                    text = "Jeda sesi fokus atau rekaman dulu sebelum memasang update.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = LockInColors.Amber
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                LiquidGlassPrimaryButton(
-                                    onClick = { vm.downloadAndInstallUpdate() },
-                                    modifier = Modifier.weight(1f),
-                                    enabled = !sessionActive
-                                ) {
-                                    Text(
-                                        text = when {
-                                            updateState.needsInstallPermission -> "Izinkan & Pasang"
-                                            updateState.verifiedApkPath != null -> "Pasang Sekarang"
-                                            else -> "Update Aman"
-                                        },
-                                        color = LockInColors.OnAccent,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                IosSlimBanner(
+                    title = "Update ${upd.tagName} tersedia",
+                    badge = if (updateState.downloading) "${updateState.downloadProgress}%" else "Detail",
+                    onClick = { showUpdateSheet = true }
+                )
             }
         }
 
-        // Calm First-Time Diagnostic Placement Card OR Live BKT Guidance Card
-        item {
-            if (!state.settings.diagnosticCompleted) {
-                BentoTile {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SubjectDotLabel("PEMETAAN AWAL · 6 MENIT", dotColor = LockInColors.Accent)
-                            StatusPill("Wajib Awal", fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
-                        }
-                        Text(
-                            "Ukur titik mulaimu di seluruh section",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = LockInColors.Ink
-                        )
-                        Text(
-                            "6 langkah ringan (Aljabar, Kalkulus, Fisika, Logika, Writing, Speaking) agar mesin adaptif BKT tahu persis harus menuntunmu dari mana.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LockInColors.Muted
-                        )
-                        LiquidGlassPrimaryButton(
-                            onClick = { vm.openDiagnostic() },
-                            modifier = Modifier.fillMaxWidth().height(46.dp)
-                        ) {
-                            Text("Mulai Pemetaan Awal", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            } else {
-                BentoTile {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SubjectDotLabel("JALUR ADAPTIF BKT", dotColor = LockInColors.Accent)
-                            StatusPill("Kesiapan ${state.adaptivePlan.overallReadinessPercent}%", fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
-                        }
-                        Text(
-                            state.adaptivePlan.headlineGuidance,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LockInColors.Ink
-                        )
-                    }
-                }
+        if (!state.settings.diagnosticCompleted) {
+            item {
+                IosSlimBanner(
+                    title = "Pemetaan Awal BKT",
+                    badge = "6 mnt",
+                    onClick = { vm.openDiagnostic() }
+                )
             }
         }
 
-        // Calm Hero Centerpiece (Warm Sage & Linen Paper Card)
+        // Minimal Hero Focus Card (one focal point, generous breathing room)
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(LockInColors.Surface)
-                    .border(width = 1.dp, color = LockInColors.Hairline, shape = RoundedCornerShape(22.dp))
-                    .padding(horizontal = 18.dp, vertical = 20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BentoTile {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     OpalFocusOrb(
                         isActive = shieldActive,
                         progress = timerProgress,
                         phaseMode = state.timer.mode,
                         centerLabel = if (state.timer.isRunning) {
                             String.format("%02d:%02d", state.timer.remainingSeconds / 60, state.timer.remainingSeconds % 60)
-                        } else if (shieldActive) "LOCKED" else "${state.nextAction?.suggestedMinutes ?: 45}m",
+                        } else if (shieldActive) "Aktif" else "${state.nextAction?.suggestedMinutes ?: 45}m",
                         centerSub = when {
-                            state.timer.mode == "SHORT_BREAK" -> "ISTIRAHAT PENDEK"
-                            state.timer.mode == "LONG_BREAK" -> "ISTIRAHAT PANJANG"
-                            shieldActive -> "SHIELD ACTIVE"
-                            else -> "SESI BERIKUTNYA"
+                            state.timer.mode == "SHORT_BREAK" -> "Istirahat"
+                            state.timer.mode == "LONG_BREAK" -> "Istirahat Panjang"
+                            shieldActive -> "Fokus Terkunci"
+                            else -> "Sesi Berikutnya"
                         },
-                        size = 184.dp,
+                        size = 188.dp,
                         onClick = { vm.toggleManualShield(!state.settings.focusShieldManualOn) }
                     )
-                    Spacer(Modifier.height(12.dp))
+
+                    Spacer(Modifier.height(16.dp))
+
                     Text(
                         text = state.nextAction?.title ?: "Deep Work Session",
                         style = MaterialTheme.typography.titleMedium,
@@ -328,14 +215,9 @@ fun TodayScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = state.nextAction?.urgencyTag ?: "LOCK IN",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LockInColors.Muted,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(14.dp))
+
+                    Spacer(Modifier.height(16.dp))
+
                     LiquidGlassPrimaryButton(
                         onClick = {
                             val rec = state.nextAction
@@ -352,31 +234,19 @@ fun TodayScreen(
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     ) {
-                        PhosphorIcon(R.drawable.ic_zap, tint = LockInColors.OnAccent, size = 16.dp)
+                        PhosphorIcon(R.drawable.ic_play, tint = LockInColors.OnAccent, size = 15.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (state.timer.isRunning) "Buka Timer" else "Mulai Fokus",
                             color = LockInColors.OnAccent,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
-                    }
-                    AnimatedVisibility(visible = shieldActive && !state.permissions.allGranted) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "Aktifkan izin Setup Shield agar app sosmed terkunci.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LockInColors.AccentHi,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.clickable { onNavigateToBlocker() }
-                            )
-                        }
                     }
                 }
             }
         }
 
-        // 2-Column Bento Telemetry Grid (Aligned Equal Height)
+        // Minimal 2-Column Apple Health-style Metric Strip (tap either tile for details)
         item {
             Row(
                 modifier = Modifier
@@ -385,57 +255,40 @@ fun TodayScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 BentoTile(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    accentGlow = LockInColors.Accent,
-                    onClick = onNavigateToScholarships
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = { showBktSheet = true }
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            verticalArrangement = Arrangement.SpaceBetween
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("DEADLINE", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                            Column {
-                                Text(
-                                    text = if (nearest != null && nearest.daysRemaining >= 0) "${nearest.daysRemaining}d" else "-",
-                                    style = MaterialTheme.typography.displaySmall,
-                                    color = LockInColors.Ink
-                                )
-                                Text(
-                                    text = nearest?.scholarship?.name
-                                        ?.removePrefix("SH: ")
-                                        ?.removePrefix("University of ")
-                                        ?: "Beasiswa",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = LockInColors.Muted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text("Kesiapan", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
+                            PhosphorIcon(R.drawable.ic_caret_right, tint = LockInColors.Subtle, size = 14.dp)
                         }
-                        Spacer(Modifier.width(6.dp))
-                        CircularMetricRing(
-                            progress = (nearest?.readinessPercent ?: 0) / 100f,
-                            color = LockInColors.AccentHi,
-                            size = 44.dp,
-                            centerText = "${nearest?.readinessPercent ?: 0}%"
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "${state.adaptivePlan.overallReadinessPercent}%",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = LockInColors.Ink
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = state.adaptivePlan.topFocusNode?.title ?: "Model BKT",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LockInColors.Accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 BentoTile(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    accentGlow = LockInColors.Accent,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = onNavigateToScholarships
                 ) {
                     Column(
@@ -447,168 +300,94 @@ fun TodayScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("VAULT", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                            StatusPill("${ieltsDays}d IELTS", fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
+                            Text("Target", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
+                            PhosphorIcon(R.drawable.ic_caret_right, tint = LockInColors.Subtle, size = 14.dp)
                         }
-                        Column {
-                            Text(
-                                text = "${state.dynamicProfile.verifiedDocsCount}/${state.dynamicProfile.totalDocsCount}",
-                                style = MaterialTheme.typography.displaySmall,
-                                color = LockInColors.Ink
-                            )
-                            Text(
-                                text = "Berkas",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LockInColors.Muted,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Daily Recommended Schedule Header + Push Notification Reminder Test
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("Jadwal ${dayOfWeekLabel(todayDow)}", style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
-                    Text("WIB · ketuk blok untuk detail", style = MaterialTheme.typography.labelSmall, color = LockInColors.Muted)
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(LockInColors.Surface)
-                        .border(0.75.dp, LockInColors.Hairline, RoundedCornerShape(50))
-                        .clickable { vm.triggerPushReminderTest() }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text("Ingatkan", style = MaterialTheme.typography.labelSmall, color = LockInColors.AccentHi)
-                }
-            }
-        }
-
-        // Structured Time-Block Timeline with Background Bands as Time Dividers
-        itemsIndexed(todaySchedules, key = { _, b -> b.id }) { idx, block ->
-            val partLabel = when {
-                block.startMinuteOfDay < 720 -> "PAGI"
-                block.startMinuteOfDay < 1080 -> "SORE"
-                else -> "MALAM"
-            }
-            val prevPart = if (idx > 0) {
-                when {
-                    todaySchedules[idx - 1].startMinuteOfDay < 720 -> "PAGI"
-                    todaySchedules[idx - 1].startMinuteOfDay < 1080 -> "SORE"
-                    else -> "MALAM"
-                }
-            } else null
-
-            val isStudyMode = block.category !in setOf("PROJECT", "ADMIN")
-            val modeLabel = if (isStudyMode) "BELAJAR" else "NGERJAIN"
-            val bandBg = if (idx % 2 == 0) LockInColors.SurfaceBand else LockInColors.Surface
-            val startClock = formatMinuteOfDay(block.startMinuteOfDay)
-            val endClock = formatMinuteOfDay(block.startMinuteOfDay + block.durationMinutes)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(bandBg)
-                    .border(0.75.dp, LockInColors.Hairline, RoundedCornerShape(20.dp))
-                    .animateContentSize()
-            ) {
-                if (partLabel != prevPart) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(LockInColors.SurfaceAlt.copy(alpha = 0.65f))
-                            .padding(horizontal = 14.dp, vertical = 5.dp)
-                    ) {
+                        Spacer(Modifier.height(12.dp))
                         Text(
-                            text = partLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LockInColors.Accent
+                            text = if (nearest != null && nearest.daysRemaining >= 0) "${nearest.daysRemaining} hari" else "${state.dynamicProfile.verifiedDocsCount}/${state.dynamicProfile.totalDocsCount}",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = LockInColors.Ink
                         )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { selectedTimelineBlock = block }
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Time column (WIB)
-                    Column(modifier = Modifier.width(74.dp)) {
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "$startClock",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = LockInColors.Ink,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "s.d. $endClock",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LockInColors.Muted
-                        )
-                        Text(
-                            text = "${block.durationMinutes}m · WIB",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LockInColors.Accent
-                        )
-                    }
-
-                    // Minimalist vertical divider bar
-                    Box(
-                        modifier = Modifier
-                            .width(2.dp)
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(LockInColors.Accent.copy(alpha = 0.45f))
-                    )
-                    Spacer(Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SubjectDotLabel(
-                                label = "${block.category} · $modeLabel",
-                                dotColor = if (isStudyMode) LockInColors.Accent else LockInColors.ShortBreak
-                            )
-                            if (block.autoBlockApps) {
-                                PhosphorIcon(R.drawable.ic_lock, tint = LockInColors.Subtle, size = 11.dp)
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = block.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = LockInColors.Ink,
-                            maxLines = 2,
+                            text = nearest?.scholarship?.name
+                                ?.removePrefix("SH: ")
+                                ?.removePrefix("University of ")
+                                ?: "Berkas ${state.dynamicProfile.verifiedDocsCount}/${state.dynamicProfile.totalDocsCount}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LockInColors.Muted,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
 
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(LockInColors.AccentBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        PhosphorIcon(R.drawable.ic_play, tint = LockInColors.AccentHi, size = 14.dp)
+        // Minimal InsetGrouped Schedule List (tap any row for full detail sheet)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                IosSectionLabel(
+                    title = "Jadwal Hari Ini",
+                    actionLabel = "Ingatkan",
+                    onAction = { vm.triggerPushReminderTest() }
+                )
+
+                IosInsetGroup {
+                    todaySchedules.forEachIndexed { idx, block ->
+                        val isStudyMode = block.category !in setOf("PROJECT", "ADMIN")
+                        val dotColor = if (isStudyMode) LockInColors.Accent else LockInColors.ShortBreak
+                        val startClock = formatMinuteOfDay(block.startMinuteOfDay)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedTimelineBlock = block }
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = startClock,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LockInColors.Muted,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.width(46.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = block.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = LockInColors.Ink,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${block.durationMinutes} mnt",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = LockInColors.Subtle
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            PhosphorIcon(R.drawable.ic_caret_right, tint = LockInColors.Subtle, size = 15.dp)
+                        }
+                        if (idx < todaySchedules.lastIndex) {
+                            IosGroupDivider(startIndent = 64.dp)
+                        }
                     }
                 }
             }
         }
     }
 
-    // Pop-Up Detail ModalBottomSheet when user taps any Timeline Block
+    // Progressive Disclosure Sheet 1: Schedule Block Details
     selectedTimelineBlock?.let { block ->
         val detail = remember(block.id, state.masteryNodes, state.projects, state.documents, state.weaknessReport) {
             DailySchedulePlanner.buildDetailForBlock(
@@ -619,27 +398,24 @@ fun TodayScreen(
                 weaknessReport = state.weaknessReport
             )
         }
-        ModalBottomSheet(
-            onDismissRequest = { selectedTimelineBlock = null },
-            containerColor = LockInColors.Surface
+        CalmBottomSheet(
+            onDismissRequest = { selectedTimelineBlock = null }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        StatusPill(detail.modeType, fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
-                        StatusPill(detail.timeWindowWib, fg = LockInColors.Ink, bg = LockInColors.SurfaceAlt)
-                    }
-                    StatusPill(detail.linkedMasteryStage, fg = LockInColors.Muted, bg = LockInColors.SurfaceAlt)
+                    StatusPill(detail.timeWindowWib, fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
+                    StatusPill(detail.modeType, fg = LockInColors.Muted, bg = LockInColors.SurfaceAlt)
                 }
 
                 Text(block.title, style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
@@ -647,38 +423,39 @@ fun TodayScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(LockInColors.SurfaceAlt)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(LockInColors.Bg)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Penguasaan / Progres", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
-                        Text(detail.linkedProgressText, style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi)
+                        Text("Progres", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
+                        Text(detail.linkedProgressText, style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
                     }
-                    LinearProgressIndicator(
-                        progress = { detail.linkedProgressRatio },
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                    CalmProgressBar(
+                        progress = detail.linkedProgressRatio,
                         color = LockInColors.Accent,
-                        trackColor = LockInColors.Bg
+                        trackColor = LockInColors.SurfaceAlt
                     )
                 }
 
-                Text(detail.actionTitle, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
-                detail.actionSteps.forEachIndexed { i, step ->
-                    Row(verticalAlignment = Alignment.Top) {
-                        Text("${i + 1}.", style = MaterialTheme.typography.bodyMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(8.dp))
-                        Text(step, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(detail.actionTitle, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
+                    detail.actionSteps.forEachIndexed { i, step ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text("${i + 1}.", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Accent, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.width(8.dp))
+                            Text(step, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
+                        }
                     }
                 }
 
-                BentoTile(containerColor = LockInColors.Bg) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("CATATAN", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                        Text(detail.weaknessTip, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
-                        Text(detail.scholarshipImpact, style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
-                    }
+                if (detail.weaknessTip.isNotBlank()) {
+                    Text(
+                        text = detail.weaknessTip,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LockInColors.Muted
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -689,24 +466,13 @@ fun TodayScreen(
                                 selectedTimelineBlock = null
                                 vm.openScratchpad(p) {}
                             },
-                            modifier = Modifier.weight(0.45f)
+                            modifier = Modifier.weight(0.42f)
                         ) {
                             PhosphorIcon(R.drawable.ic_pencil, tint = LockInColors.Ink, size = 15.dp)
                             Spacer(Modifier.width(6.dp))
-                            Text("Canvas", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
-                        }
-                    } else if (block.category in setOf("ADMIN", "PROJECT")) {
-                        LiquidGlassButton(
-                            onClick = {
-                                selectedTimelineBlock = null
-                                onNavigateToScholarships()
-                            },
-                            modifier = Modifier.weight(0.45f)
-                        ) {
-                            Text("Cek Vault", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
+                            Text("Coretan", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
                         }
                     }
-
                     LiquidGlassPrimaryButton(
                         onClick = {
                             vm.startFocusSession(
@@ -719,14 +485,128 @@ fun TodayScreen(
                             selectedTimelineBlock = null
                             onNavigateToFocus()
                         },
-                        modifier = Modifier.weight(0.55f)
+                        modifier = Modifier.weight(0.58f)
                     ) {
                         PhosphorIcon(R.drawable.ic_zap, tint = LockInColors.OnAccent, size = 15.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text("Mulai Fokus", color = LockInColors.OnAccent, fontWeight = FontWeight.Bold)
+                        Text("Mulai Blok", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 2: BKT Adaptive Guidance
+    if (showBktSheet) {
+        val plan = state.adaptivePlan
+        CalmBottomSheet(
+            onDismissRequest = { showBktSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Panduan Adaptif BKT", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                    StatusPill("${plan.overallReadinessPercent}% Siap", fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
+                }
+                Text(plan.headlineGuidance, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
+
+                plan.skillStates.take(6).forEach { sk ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(sk.title, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = if (sk.attemptsCount == 0) "Belum diukur" else "${sk.effectiveMasteryPercent}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (sk.status == "PERLU PONDASI") LockInColors.Urgent else LockInColors.Muted
+                            )
+                        }
+                        CalmProgressBar(
+                            progress = if (sk.attemptsCount == 0) 0f else sk.effectiveMasteryPercent / 100f,
+                            color = if (sk.needsSpacedReview) LockInColors.ShortBreak else LockInColors.Accent
+                        )
+                    }
+                }
+
+                LiquidGlassPrimaryButton(
+                    onClick = {
+                        showBktSheet = false
+                        if (!state.settings.diagnosticCompleted) vm.openDiagnostic() else onNavigateToFocus()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (!state.settings.diagnosticCompleted) "Mulai Pemetaan Awal" else "Lanjut Latihan",
+                        color = LockInColors.OnAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 3: Safe Auto-Update
+    if (showUpdateSheet && updateState.availableUpdate != null) {
+        val upd = updateState.availableUpdate!!
+        val sessionActive = state.timer.isRunning || state.oralMeter.isRecording
+        CalmBottomSheet(
+            onDismissRequest = { showUpdateSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Update ${upd.tagName}", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                    StatusPill("Data Aman", fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
+                }
+                Text(
+                    text = upd.releaseNotes,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LockInColors.Muted
+                )
+                Text(
+                    text = "SHA-256 diverifikasi otomatis dan data BKT dicadangkan sebelum pemasangan.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LockInColors.Subtle
+                )
+                if (updateState.downloading) {
+                    CalmProgressBar(
+                        progress = (updateState.downloadProgress / 100f).coerceIn(0f, 1f),
+                        color = LockInColors.Accent
+                    )
+                    Text("Mengunduh ${updateState.downloadProgress}%...", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
+                } else {
+                    if (sessionActive) {
+                        Text("Jeda sesi fokus atau rekaman suara dulu sebelum memasang update.", style = MaterialTheme.typography.labelMedium, color = LockInColors.Amber)
+                    }
+                    LiquidGlassPrimaryButton(
+                        onClick = { vm.downloadAndInstallUpdate() },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !sessionActive
+                    ) {
+                        Text(
+                            text = when {
+                                updateState.needsInstallPermission -> "Izinkan & Pasang"
+                                updateState.verifiedApkPath != null -> "Pasang Sekarang"
+                                else -> "Update Aman"
+                            },
+                            color = LockInColors.OnAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
             }
         }
     }

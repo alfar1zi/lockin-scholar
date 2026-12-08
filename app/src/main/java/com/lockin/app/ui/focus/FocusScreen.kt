@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -25,6 +24,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -59,17 +60,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lockin.app.R
+import com.lockin.app.data.local.OralDrillRecordingEntity
 import com.lockin.app.domain.AcademicWritingEvaluation
 import com.lockin.app.domain.AcademicWritingEvaluator
 import com.lockin.app.domain.PracticeAndPromptGenerator
 import com.lockin.app.ui.MainUiState
 import com.lockin.app.ui.MainViewModel
 import com.lockin.app.ui.components.BentoTile
+import com.lockin.app.ui.components.CalmBottomSheet
+import com.lockin.app.ui.components.CalmProgressBar
 import com.lockin.app.ui.components.EmilEaseOut
+import com.lockin.app.ui.components.IosDisclosureRow
+import com.lockin.app.ui.components.IosGroupDivider
+import com.lockin.app.ui.components.IosInsetGroup
+import com.lockin.app.ui.components.IosLargeHeader
+import com.lockin.app.ui.components.IosSectionLabel
 import com.lockin.app.ui.components.LiquidGlassButton
 import com.lockin.app.ui.components.LiquidGlassPrimaryButton
 import com.lockin.app.ui.components.OpalFocusOrb
 import com.lockin.app.ui.components.PhosphorIcon
+import com.lockin.app.ui.components.QuietSubTabRow
 import com.lockin.app.ui.components.ScratchpadAnalysisResult
 import com.lockin.app.ui.components.SegmentedPillBar
 import com.lockin.app.ui.components.StatusPill
@@ -90,21 +100,20 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     val isBeginnerStage = state.weaknessReport.recommendedDifficulty in setOf("ZERO_START", "FOUNDATION")
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0: Timer, 1: Speaking, 2: Soal, 3: Writing
-    var pomodoroPhaseIdx by rememberSaveable { mutableIntStateOf(0) } // 0: Focus, 1: Short Break (5m), 2: Long Break (15m)
+    var pomodoroPhaseIdx by rememberSaveable { mutableIntStateOf(0) }
     var selectedMinutes by rememberSaveable { mutableIntStateOf(50) }
     var selectedCategory by rememberSaveable { mutableStateOf("MATH") }
     var selectedTargetId by rememberSaveable { mutableStateOf("math_b1_algebra") }
     var selectedTargetTitle by rememberSaveable { mutableStateOf("Blok 1: Aljabar & Persamaan") }
     var showTargetPickerSheet by remember { mutableStateOf(false) }
 
-    // Smooth non-flashing phase transition to Short Break when a Focus session naturally completes at 00:00
     LaunchedEffect(state.timer.justFinishedPhase) {
         if (state.timer.justFinishedPhase == "DEEP_WORK" || state.timer.justFinishedPhase == "ORAL_MATH") {
             pomodoroPhaseIdx = 1
         }
     }
 
-    // Speaking Lab state (0: Oral STEM, 1: IELTS Speaking, 2: Interview)
+    // Speaking Lab state
     var oralMode by rememberSaveable { mutableIntStateOf(0) }
     var seenInterviewIds by remember { mutableStateOf(setOf<String>()) }
     var seenIeltsIds by remember { mutableStateOf(setOf<String>()) }
@@ -117,14 +126,16 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     var currentInterview by remember {
         mutableStateOf(PracticeAndPromptGenerator.nextVariedInterviewPrompt(emptySet()))
     }
-    var showOralHints by rememberSaveable { mutableStateOf(true) }
-    var showAsrPanel by rememberSaveable { mutableStateOf(false) }
+    var showOralGuideSheet by remember { mutableStateOf(false) }
+    var showAsrSheet by remember { mutableStateOf(false) }
+    var showSpeakingAuditSheet by remember { mutableStateOf(false) }
+    var inspectedRecording by remember { mutableStateOf<OralDrillRecordingEntity?>(null) }
     val transcriptState by vm.speechTranscript.collectAsState()
     val lastSpeakingAudit by vm.lastSpeakingAudit.collectAsState()
     val isRecording = state.oralMeter.isRecording
     var playingId by remember { mutableStateOf<String?>(null) }
 
-    // Practice Quiz state (Math + Physics & Control + Progressive Hint Ladder)
+    // Practice Quiz state
     var quizNodeId by rememberSaveable { mutableStateOf("ADAPTIVE") }
     var currentQuiz by remember(quizNodeId) {
         val target = if (quizNodeId == "ADAPTIVE") null else quizNodeId
@@ -133,12 +144,14 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     var quizStartedAtMs by remember(currentQuiz.id) { mutableLongStateOf(System.currentTimeMillis()) }
     var elapsedQuizSec by remember(currentQuiz.id) { mutableIntStateOf(0) }
     var quizAnswerInput by remember { mutableStateOf("") }
-    var showSolution by remember { mutableStateOf(false) }
+    var showSolutionSheet by remember { mutableStateOf(false) }
+    var showHintSheet by remember { mutableStateOf(false) }
+    var showQuizTopicSheet by remember { mutableStateOf(false) }
     var lastAnswerCorrect by remember(currentQuiz.id) { mutableStateOf<Boolean?>(null) }
     var hintLevel by remember(currentQuiz.id) { mutableIntStateOf(0) }
     var lastCanvasResult by remember(currentQuiz.id) { mutableStateOf<ScratchpadAnalysisResult?>(null) }
 
-    // Academic Writing Lab state (0: IELTS Task 2, 1: IELTS Task 1, 2: Research/Motivation)
+    // Academic Writing Lab state
     var writingTrackIdx by rememberSaveable { mutableIntStateOf(0) }
     val writingTrackKey = listOf("IELTS_TASK2", "IELTS_TASK1", "RESEARCH")[writingTrackIdx]
     var writingPromptIdx by rememberSaveable(writingTrackIdx) { mutableIntStateOf(0) }
@@ -146,8 +159,29 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     val activeWritingPrompt = trackPrompts[writingPromptIdx % trackPrompts.size]
     var writingDraft by rememberSaveable(activeWritingPrompt.id) { mutableStateOf("") }
     var writingStartedAtMs by remember(activeWritingPrompt.id) { mutableLongStateOf(System.currentTimeMillis()) }
-    var showWritingScaffold by rememberSaveable { mutableStateOf(true) }
+    var showWritingGuideSheet by remember { mutableStateOf(false) }
+    var showWritingAuditSheet by remember { mutableStateOf(false) }
     var lastWritingEval by remember(activeWritingPrompt.id) { mutableStateOf<AcademicWritingEvaluation?>(null) }
+
+    val activeOralPromptText = when (oralMode) {
+        0 -> currentOralMath.question
+        1 -> currentIeltsSpeaking.prompt
+        else -> currentInterview.prompt
+    }
+    val activeOralSubLabel = when (oralMode) {
+        0 -> currentOralMath.topicLabel
+        1 -> "${currentIeltsSpeaking.part} · ${currentIeltsSpeaking.topic}"
+        else -> "Interview · ${currentInterview.category}"
+    }
+    val activeOralOutline = when (oralMode) {
+        0 -> currentOralMath.speakingFrame
+        1 -> currentIeltsSpeaking.prepOutline
+        else -> currentInterview.speakingFrame
+    }
+    val activeOralBridges = when (oralMode) {
+        1 -> currentIeltsSpeaking.bridgePhrases
+        else -> ANTI_FILLER_BRIDGES
+    }
 
     LaunchedEffect(selectedTab, currentQuiz.id) {
         if (selectedTab == 2) {
@@ -168,20 +202,18 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            vm.startOralRecording()
-        }
+        if (granted) vm.startOralRecording()
     }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(LockInColors.Bg)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 20.dp),
         contentPadding = PaddingValues(bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { Spacer(Modifier.height(6.dp)) }
+        item { IosLargeHeader(title = "Focus") }
 
         item {
             SegmentedPillBar(
@@ -192,7 +224,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
         }
 
         if (selectedTab == 0) {
-            // TAB 0: CALM POMODORO TIMER (Warm Sage Focus / Slate Blue Short Break / Warm Clay Long Break)
+            // TAB 0: ZEN MINIMALIST POMODORO TIMER
             item {
                 val timer = state.timer
                 val idleMode = when (pomodoroPhaseIdx) {
@@ -212,86 +244,75 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                 } else 0.04f
 
                 val ringSubLabel = when {
-                    activePhaseMode == "SHORT_BREAK" -> if (timer.isRunning) "ISTIRAHAT PENDEK" else "TARIK NAPAS · 5M"
-                    activePhaseMode == "LONG_BREAK" -> if (timer.isRunning) "ISTIRAHAT PANJANG" else "PULIHKAN ENERGI · 15M"
-                    timer.isRunning && timer.isPaused -> "SESI DIJEDA"
-                    timer.isRunning -> "SHIELD AKTIF"
-                    else -> "SIAP FOKUS"
+                    activePhaseMode == "SHORT_BREAK" -> "Istirahat Pendek"
+                    activePhaseMode == "LONG_BREAK" -> "Istirahat Panjang"
+                    timer.isRunning && timer.isPaused -> "Dijeda"
+                    timer.isRunning -> "Fokus Aktif"
+                    else -> "Siap Fokus"
                 }
 
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    if (!timer.isRunning) {
-                        SegmentedPillBar(
+                    AnimatedVisibility(visible = !timer.isRunning) {
+                        QuietSubTabRow(
                             options = listOf("Fokus", "Istirahat 5m", "Istirahat 15m"),
                             selectedIndex = pomodoroPhaseIdx,
                             onSelect = { pomodoroPhaseIdx = it }
                         )
-                        Spacer(Modifier.height(16.dp))
                     }
 
-                    OpalFocusOrb(
-                        isActive = timer.isRunning,
-                        progress = progress,
-                        phaseMode = activePhaseMode,
-                        centerLabel = String.format("%02d:%02d", displaySec / 60, displaySec % 60),
-                        centerSub = ringSubLabel,
-                        size = 236.dp
-                    )
-                    Spacer(Modifier.height(16.dp))
-
-                    if (activePhaseMode != "SHORT_BREAK" && activePhaseMode != "LONG_BREAK") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(LockInColors.Surface)
-                                .border(1.dp, LockInColors.Hairline, RoundedCornerShape(16.dp))
-                                .clickable(enabled = !timer.isRunning) { showTargetPickerSheet = true }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    BentoTile {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                SubjectDotLabel(
-                                    label = if (timer.isRunning) timer.category else selectedCategory,
-                                    dotColor = LockInColors.Accent
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = if (timer.isRunning) timer.title else selectedTargetTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = LockInColors.Ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (!timer.isRunning) {
-                                PhosphorIcon(R.drawable.ic_caret_right, contentDescription = "Ganti target", tint = LockInColors.Muted, size = 18.dp)
+                            OpalFocusOrb(
+                                isActive = timer.isRunning,
+                                progress = progress,
+                                phaseMode = activePhaseMode,
+                                centerLabel = String.format("%02d:%02d", displaySec / 60, displaySec % 60),
+                                centerSub = ringSubLabel,
+                                size = 226.dp
+                            )
+                            if (activePhaseMode != "SHORT_BREAK" && activePhaseMode != "LONG_BREAK") {
+                                Spacer(Modifier.height(14.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(LockInColors.Bg)
+                                        .border(0.75.dp, LockInColors.Hairline, RoundedCornerShape(50))
+                                        .clickable(enabled = !timer.isRunning) { showTargetPickerSheet = true }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(LockInColors.Accent))
+                                    Text(
+                                        text = if (timer.isRunning) timer.title else selectedTargetTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = LockInColors.Ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!timer.isRunning) {
+                                        PhosphorIcon(R.drawable.ic_caret_right, tint = LockInColors.Subtle, size = 13.dp)
+                                    }
+                                }
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
                     }
 
                     if (!timer.isRunning) {
                         if (pomodoroPhaseIdx == 0) {
                             SegmentedPillBar(
-                                options = listOf("25m", "50m", "90m", "15m"),
-                                selectedIndex = when (selectedMinutes) {
-                                    25 -> 0
-                                    50 -> 1
-                                    90 -> 2
-                                    else -> 3
-                                },
-                                onSelect = { idx ->
-                                    selectedMinutes = listOf(25, 50, 90, 15)[idx]
-                                }
+                                options = listOf("15m", "25m", "50m", "90m"),
+                                selectedIndex = listOf(15, 25, 50, 90).indexOf(selectedMinutes).coerceAtLeast(2),
+                                onSelect = { idx -> selectedMinutes = listOf(15, 25, 50, 90)[idx] }
                             )
-                            Spacer(Modifier.height(14.dp))
                         }
-
                         LiquidGlassPrimaryButton(
                             onClick = {
                                 val title = when (pomodoroPhaseIdx) {
@@ -312,22 +333,21 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                     minutes = idleMinutes
                                 )
                             },
-                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
                         ) {
                             PhosphorIcon(R.drawable.ic_play, tint = LockInColors.OnAccent, size = 16.dp)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (pomodoroPhaseIdx == 0) "Mulai · ${selectedMinutes}m" else "Mulai Istirahat · ${idleMinutes}m",
+                                text = if (pomodoroPhaseIdx == 0) "Mulai Fokus" else "Mulai Istirahat",
                                 color = LockInColors.OnAccent,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                     } else {
-                        // Neutral Warm Stone Pause/Resume button (never red/yellow so pausing feels calm)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                             LiquidGlassButton(
                                 onClick = { vm.pauseOrResumeTimer() },
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).height(50.dp)
                             ) {
                                 PhosphorIcon(if (timer.isPaused) R.drawable.ic_play else R.drawable.ic_pause, tint = LockInColors.Ink, size = 16.dp)
                                 Spacer(Modifier.width(6.dp))
@@ -335,7 +355,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             }
                             LiquidGlassButton(
                                 onClick = { vm.stopTimer() },
-                                modifier = Modifier.weight(1f).height(48.dp),
+                                modifier = Modifier.weight(1f).height(50.dp),
                                 tint = LockInColors.Urgent
                             ) {
                                 PhosphorIcon(R.drawable.ic_stop, tint = LockInColors.Urgent, size = 16.dp)
@@ -347,47 +367,48 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                 }
             }
         } else if (selectedTab == 1) {
-            // TAB 1: SPEAKING LAB (Oral STEM Math/Physics + IELTS Speaking + Interview + Anti-Filler Frame)
+            // TAB 1: MINIMALIST SPEAKING STUDIO (Guides, ASR, and 8-Factor Audit open in clean sheets)
             item {
-                SegmentedPillBar(
+                QuietSubTabRow(
                     options = listOf("Oral STEM", "IELTS", "Interview"),
                     selectedIndex = oralMode,
                     onSelect = { oralMode = it }
                 )
             }
-            item {
-                val activePromptText = when (oralMode) {
-                    0 -> currentOralMath.question
-                    1 -> currentIeltsSpeaking.prompt
-                    else -> currentInterview.prompt
-                }
-                val activeSubLabel = when (oralMode) {
-                    0 -> currentOralMath.topicLabel
-                    1 -> "${currentIeltsSpeaking.part} · ${currentIeltsSpeaking.topic}"
-                    else -> "Interview · ${currentInterview.category}"
-                }
-                val activeOutline = when (oralMode) {
-                    0 -> currentOralMath.speakingFrame
-                    1 -> currentIeltsSpeaking.prepOutline
-                    else -> currentInterview.speakingFrame
-                }
-                val activeBridges = when (oralMode) {
-                    1 -> currentIeltsSpeaking.bridgePhrases
-                    else -> ANTI_FILLER_BRIDGES
-                }
 
-                BentoTile(accentGlow = if (isRecording) LockInColors.Urgent else LockInColors.Accent) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                BentoTile(accentGlow = if (isRecording) LockInColors.Urgent else null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        SubjectDotLabel(label = activeOralSubLabel, dotColor = LockInColors.Accent)
+
+                        Text(activeOralPromptText, style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+
+                        // Consistent labeled utility chips (clear disclosure chevron for sheets)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            SubjectDotLabel(label = activeSubLabel, dotColor = LockInColors.Accent, modifier = Modifier.weight(1f))
-                            Spacer(Modifier.width(8.dp))
-                            PromptHeaderActionRow(
-                                onOpenCanvas = { vm.openScratchpad(activePromptText) {} },
-                                onRefresh = {
+                            QuietChip(
+                                label = "Panduan",
+                                active = false,
+                                hasDisclosure = true,
+                                onClick = { showOralGuideSheet = true }
+                            )
+                            QuietChip(
+                                label = if (transcriptState.finalTranscript.isNotBlank()) "Transkrip ✓" else "Transkrip",
+                                active = transcriptState.finalTranscript.isNotBlank(),
+                                hasDisclosure = true,
+                                onClick = { showAsrSheet = true }
+                            )
+                            QuietChip(
+                                label = "Coretan",
+                                active = false,
+                                onClick = { vm.openScratchpad(activeOralPromptText) {} }
+                            )
+                            QuietChip(
+                                label = "Acak",
+                                active = false,
+                                onClick = {
                                     when (oralMode) {
                                         0 -> {
                                             val stemIds = listOf(
@@ -411,80 +432,22 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             )
                         }
 
-                        Text(activePromptText, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
-
-                        // Toggleable Guided English Structure & Anti-Filler Cue Card (auto-open for ZERO_START/FOUNDATION)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (showOralHints) "Sembunyikan Panduan Bicara" else "Tampilkan Panduan & Frasa Anti-Hmm",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LockInColors.Accent,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clickable { showOralHints = !showOralHints }
-                                    .padding(vertical = 4.dp)
-                            )
-                            if (isBeginnerStage) {
-                                StatusPill("Mode Terpandu", fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = showOralHints,
-                            enter = fadeIn(tween(180, easing = EmilEaseOut)) + expandVertically(tween(200, easing = EmilEaseOut)),
-                            exit = fadeOut(tween(120, easing = EmilEaseOut)) + shrinkVertically(tween(140, easing = EmilEaseOut))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(LockInColors.Bg)
-                                    .border(1.dp, LockInColors.Hairline, RoundedCornerShape(12.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Kerangka Bicara Terstruktur", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                                activeOutline.forEach { step ->
-                                    Text(step, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
-                                }
-                                if (oralMode == 2 && currentInterview.keyPointsToHit.isNotEmpty()) {
-                                    Spacer(Modifier.height(2.dp))
-                                    Text("Poin Inti", style = MaterialTheme.typography.labelSmall, color = LockInColors.Muted)
-                                    currentInterview.keyPointsToHit.forEach { pt ->
-                                        Text("* $pt", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
-                                    }
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                Text("Frasa Jembatan (Pengganti 'hmm / eee')", style = MaterialTheme.typography.labelSmall, color = LockInColors.ShortBreak)
-                                activeBridges.forEach { phrase ->
-                                    Text("• \"$phrase\"", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
-                                }
-                            }
-                        }
-
-                        // Live Recording Telemetry + Real-time Anti-Filler Rescue Cue
-                        if (state.oralMeter.isRecording) {
+                        // Live Recording Waveform + Anti-Hmm Rescue Cue ONLY while recording
+                        if (isRecording) {
                             AnimatedVisibility(
                                 visible = state.oralMeter.currentSilenceSec >= 2.0,
                                 enter = fadeIn(tween(180, easing = EmilEaseOut)) + expandVertically(tween(200, easing = EmilEaseOut)),
                                 exit = fadeOut(tween(120, easing = EmilEaseOut)) + shrinkVertically(tween(140, easing = EmilEaseOut))
                             ) {
-                                Column(
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(LockInColors.ShortBreakBg)
-                                        .border(1.dp, LockInColors.ShortBreak.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                        .padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        .padding(12.dp)
                                 ) {
-                                    Text("Jembatan Anti-Hmm (Jeda ${"%.1f".format(state.oralMeter.currentSilenceSec)}d)", style = MaterialTheme.typography.labelSmall, color = LockInColors.ShortBreak)
                                     Text(
-                                        text = "Tarik napas pelan, lalu lanjutkan dengan: \"${activeBridges.first()}\"",
+                                        text = "Lanjutkan: \"${activeOralBridges.first()}\"",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = LockInColors.Ink
                                     )
@@ -492,7 +455,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             }
 
                             Row(
-                                modifier = Modifier.fillMaxWidth().height(38.dp),
+                                modifier = Modifier.fillMaxWidth().height(36.dp),
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -500,7 +463,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height((bar * 36).dp.coerceAtLeast(3.dp))
+                                            .height((bar * 34).dp.coerceAtLeast(3.dp))
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(if (state.oralMeter.currentSilenceSec >= 3.5) LockInColors.Urgent else LockInColors.Good)
                                     )
@@ -512,107 +475,14 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${state.oralMeter.elapsedSec}d · ${state.oralMeter.currentRmsDb.toInt()} dB · Jeda >5d: ${state.oralMeter.pausesOver5Sec}x",
+                                    text = "${state.oralMeter.elapsedSec}d · ${state.oralMeter.currentRmsDb.toInt()} dB",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (state.oralMeter.pausesOver5Sec > 0) LockInColors.Urgent else LockInColors.Good
+                                    color = LockInColors.Muted
                                 )
                                 StatusPill(
                                     text = state.oralMeter.liveSignalLabel,
-                                    fg = when (state.oralMeter.liveSignalLabel) {
-                                        "TERDENGAR ✓" -> LockInColors.Good
-                                        "CLIPPING", "JEDA PANJANG" -> LockInColors.Urgent
-                                        else -> LockInColors.AccentHi
-                                    },
-                                    bg = when (state.oralMeter.liveSignalLabel) {
-                                        "TERDENGAR ✓" -> LockInColors.GoodBg
-                                        "CLIPPING", "JEDA PANJANG" -> LockInColors.UrgentBg
-                                        else -> LockInColors.AccentBg
-                                    }
-                                )
-                            }
-                        }
-
-                        // Optional English ASR Transcript Panel (kept separate from AudioRecord so zero mic contention)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (showAsrPanel) "Tutup Transkrip Inggris (ASR)" else "Uji Transkrip Inggris (ASR · Cek Filler & Isi)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LockInColors.ShortBreak,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clickable { showAsrPanel = !showAsrPanel }
-                                    .padding(vertical = 4.dp)
-                            )
-                            if (transcriptState.finalTranscript.isNotBlank()) {
-                                StatusPill("Transkrip Siap", fg = LockInColors.Good, bg = LockInColors.GoodBg)
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = showAsrPanel,
-                            enter = fadeIn(tween(180, easing = EmilEaseOut)) + expandVertically(tween(200, easing = EmilEaseOut)),
-                            exit = fadeOut(tween(120, easing = EmilEaseOut)) + shrinkVertically(tween(140, easing = EmilEaseOut))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(LockInColors.Bg)
-                                    .border(1.dp, LockInColors.Hairline, RoundedCornerShape(12.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    "Rekam ucapan singkat untuk menangkap teks bahasa Inggris (en-US), atau ketik/edit teks ucapanmu agar audit isi, transisi, dan filler verbal ('um/uh/like') ikut dinilai.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = LockInColors.Muted
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    LiquidGlassButton(
-                                        onClick = {
-                                            if (transcriptState.isListening) {
-                                                vm.stopEnglishTranscript()
-                                            } else {
-                                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                                if (granted) vm.startEnglishTranscript() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                            }
-                                        },
-                                        enabled = !isRecording,
-                                        compact = true,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            text = if (transcriptState.isListening) "Stop ASR" else "Tangkap Ucapan (en-US)",
-                                            color = LockInColors.Ink,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    if (transcriptState.finalTranscript.isNotBlank()) {
-                                        LiquidGlassButton(
-                                            onClick = { vm.clearEnglishTranscript() },
-                                            compact = true
-                                        ) {
-                                            Text("Bersihkan", color = LockInColors.Muted)
-                                        }
-                                    }
-                                }
-                                if (transcriptState.statusNote.isNotBlank()) {
-                                    Text(transcriptState.statusNote, style = MaterialTheme.typography.labelSmall, color = LockInColors.ShortBreak)
-                                }
-                                if (transcriptState.livePartialText.isNotBlank()) {
-                                    Text("Live: ${transcriptState.livePartialText}", style = MaterialTheme.typography.bodyMedium, color = LockInColors.AccentHi)
-                                }
-                                OutlinedTextField(
-                                    value = transcriptState.finalTranscript,
-                                    onValueChange = { vm.updateManualTranscript(it) },
-                                    label = { Text("Transkrip ucapan Inggris (opsional)") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    minLines = 2,
-                                    shape = RoundedCornerShape(10.dp)
+                                    fg = if (state.oralMeter.liveSignalLabel == "TERDENGAR ✓") LockInColors.Good else LockInColors.Urgent,
+                                    bg = if (state.oralMeter.liveSignalLabel == "TERDENGAR ✓") LockInColors.GoodBg else LockInColors.UrgentBg
                                 )
                             }
                         }
@@ -621,11 +491,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             onClick = {
                                 if (!isRecording) {
                                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                    if (granted) {
-                                        vm.startOralRecording()
-                                    } else {
-                                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
+                                    if (granted) vm.startOralRecording() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 } else {
                                     val type = when (oralMode) {
                                         0 -> "ORAL_MATH"
@@ -633,15 +499,15 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                         else -> "INTERVIEW"
                                     }
                                     vm.stopAndSaveOralRecording(
-                                        promptTitle = activePromptText,
+                                        promptTitle = activeOralPromptText,
                                         promptType = type,
-                                        notes = activeSubLabel,
+                                        notes = activeOralSubLabel,
                                         transcript = transcriptState.finalTranscript
                                     )
                                 }
                             },
                             destructive = isRecording,
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                            modifier = Modifier.fillMaxWidth().height(50.dp)
                         ) {
                             val labelInk = if (isRecording) LockInColors.Surface else LockInColors.OnAccent
                             PhosphorIcon(if (isRecording) R.drawable.ic_stop else R.drawable.ic_mic, tint = labelInk, size = 16.dp)
@@ -652,263 +518,99 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                 }
             }
 
-            // Full 8-Factor Speaking Audit Card (Parity with 8-Factor Academic Writing Audit)
+            // Compact 1-Row Result Card -> taps open full 8-Factor Speaking Audit Sheet
             lastSpeakingAudit?.let { audit ->
                 item {
-                    BentoTile {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("AUDIT 8 SUB-SKILL SPEAKING", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                                StatusPill(
-                                    text = "Band ~${audit.estimatedBand} · ${audit.overallScore}/100",
-                                    fg = if (audit.overallScore >= 72) LockInColors.Good else LockInColors.AccentHi,
-                                    bg = if (audit.overallScore >= 72) LockInColors.GoodBg else LockInColors.AccentBg
-                                )
-                            }
-                            Text(audit.summaryAdvice, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
-                            audit.subSkills.forEach { sub ->
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(LockInColors.Bg)
-                                        .border(1.dp, LockInColors.Hairline, RoundedCornerShape(10.dp))
-                                        .padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(sub.title, style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                        Spacer(Modifier.width(6.dp))
-                                        StatusPill(
-                                            text = "${sub.status} · ${sub.metricLabel}",
-                                            fg = when (sub.status) {
-                                                "KUAT" -> LockInColors.Good
-                                                "KURANG" -> LockInColors.Urgent
-                                                else -> LockInColors.AccentHi
-                                            },
-                                            bg = when (sub.status) {
-                                                "KUAT" -> LockInColors.GoodBg
-                                                "KURANG" -> LockInColors.UrgentBg
-                                                else -> LockInColors.AccentBg
-                                            }
-                                        )
-                                    }
-                                    Text(sub.diagnosis, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
-                                    if (sub.status != "KUAT") {
-                                        Text("Cara perbaiki: ${sub.howToFix}", style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink)
-                                    }
-                                }
-                            }
-                        }
+                    IosInsetGroup {
+                        IosDisclosureRow(
+                            title = "Audit 8 Faktor Speaking",
+                            subtitle = audit.summaryAdvice,
+                            value = "Band ~${audit.estimatedBand}",
+                            valueColor = LockInColors.AccentHi,
+                            leadingIconRes = R.drawable.ic_mic,
+                            onClick = { showSpeakingAuditSheet = true }
+                        )
                     }
                 }
             }
 
-            if (state.weaknessReport.totalOralCount > 0) {
-                item {
-                    BentoTile {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("ANALISIS SUARA", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                            state.weaknessReport.oralDimensions.forEach { d ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("${d.label} (${d.score}/100)", style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink)
-                                    Text(d.status, style = MaterialTheme.typography.labelSmall, color = if (d.score >= 70) LockInColors.Good else LockInColors.AccentHi)
-                                }
-                                Text(d.finding, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
-                            }
-                        }
-                    }
-                }
-            }
-
+            // Compact Grouped History List (tap any recording for details/play/delete)
             if (state.oralRecordings.isNotEmpty()) {
                 item {
-                    Text("Rekaman (${state.oralRecordings.size})", style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
-                }
-                items(state.oralRecordings, key = { it.id }) { rec ->
-                    BentoTile {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(rec.promptTitle, style = MaterialTheme.typography.bodyLarge, color = LockInColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Spacer(Modifier.height(4.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        StatusPill(
-                                            rec.selfRating,
-                                            fg = if (rec.selfRating == "SMOOTH") LockInColors.Good else LockInColors.AccentHi,
-                                            bg = if (rec.selfRating == "SMOOTH") LockInColors.GoodBg else LockInColors.AccentBg
-                                        )
-                                        Text(
-                                            "${rec.durationSeconds}d | Struk ${rec.structureScore} | F0 ${rec.pitchVarianceHz.toInt()}Hz",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = LockInColors.Muted
-                                        )
-                                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IosSectionLabel("Riwayat Rekaman (${state.oralRecordings.size})")
+                        IosInsetGroup {
+                            state.oralRecordings.take(8).forEachIndexed { idx, rec ->
+                                IosDisclosureRow(
+                                    title = rec.promptTitle,
+                                    subtitle = "${rec.durationSeconds}d · ${rec.selfRating}",
+                                    value = if (rec.filePath.isNotBlank()) "Putar" else "Kalibrasi",
+                                    valueColor = LockInColors.Accent,
+                                    leadingDotColor = if (rec.selfRating == "SMOOTH") LockInColors.Good else LockInColors.Amber,
+                                    onClick = { inspectedRecording = rec }
+                                )
+                                if (idx < minOf(state.oralRecordings.size, 8) - 1) {
+                                    IosGroupDivider(startIndent = 36.dp)
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (rec.filePath.isNotBlank()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(LockInColors.AccentBg)
-                                                .clickable {
-                                                    if (playingId == rec.id) {
-                                                        vm.stopOralPlayback()
-                                                        playingId = null
-                                                    } else {
-                                                        playingId = rec.id
-                                                        vm.playOralRecording(rec.filePath) { playingId = null }
-                                                    }
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            PhosphorIcon(
-                                                if (playingId == rec.id) R.drawable.ic_stop else R.drawable.ic_play,
-                                                contentDescription = "Putar",
-                                                tint = LockInColors.AccentHi,
-                                                size = 15.dp
-                                            )
-                                        }
-                                    } else {
-                                        StatusPill("Kalibrasi", fg = LockInColors.Muted, bg = LockInColors.SurfaceAlt)
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(LockInColors.SurfaceAlt)
-                                            .clickable {
-                                                if (playingId == rec.id) playingId = null
-                                                vm.deleteOralRecording(rec)
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        PhosphorIcon(R.drawable.ic_trash, contentDescription = "Hapus", tint = LockInColors.Muted, size = 15.dp)
-                                    }
-                                }
-                            }
-                            if (rec.weaknessTags.isNotBlank()) {
-                                Text("Catatan: ${rec.weaknessTags}", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi)
-                            }
-                            if (rec.coachingAdvice.isNotBlank()) {
-                                Text(rec.coachingAdvice, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
                             }
                         }
                     }
                 }
             }
         } else if (selectedTab == 2) {
-            // TAB 2: LATIHAN SOAL (Math + Physics & Control + 3-Level Progressive Hint Ladder + Speaking Bridge)
+            // TAB 2: MINIMALIST PROBLEM STUDIO (Topic Picker, Hints & Step Solutions in clean sheets)
             item {
-                val practiceNodes = state.masteryNodes.filter { it.pillar == "MATH" || it.pillar == "PHYSICS" }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val adaptiveActive = quizNodeId == "ADAPTIVE"
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (adaptiveActive) LockInColors.AccentBg else LockInColors.Surface)
-                            .border(1.dp, if (adaptiveActive) LockInColors.Accent.copy(alpha = 0.45f) else LockInColors.Hairline, RoundedCornerShape(10.dp))
-                            .clickable {
-                                quizNodeId = "ADAPTIVE"
-                                currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, null)
-                                quizAnswerInput = ""
-                                showSolution = false
-                                lastAnswerCorrect = null
-                                hintLevel = 0
-                                lastCanvasResult = null
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Adaptif",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (adaptiveActive) LockInColors.AccentHi else LockInColors.Muted,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    practiceNodes.forEach { n ->
-                        val active = quizNodeId == n.id
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) LockInColors.AccentBg else LockInColors.Surface)
-                                .border(1.dp, if (active) LockInColors.Accent.copy(alpha = 0.45f) else LockInColors.Hairline, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    quizNodeId = n.id
-                                    currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, n.id)
-                                    quizAnswerInput = ""
-                                    showSolution = false
-                                    lastAnswerCorrect = null
-                                    hintLevel = 0
-                                    lastCanvasResult = null
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = n.title.substringBefore(":"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) LockInColors.AccentHi else LockInColors.Muted
-                            )
-                        }
-                    }
+                val selectedTopicLabel = if (quizNodeId == "ADAPTIVE") {
+                    "Adaptif"
+                } else {
+                    state.masteryNodes.firstOrNull { it.id == quizNodeId }?.title?.substringBefore(":") ?: "Adaptif"
                 }
-            }
-
-            item {
-                val stageText = when (state.weaknessReport.recommendedDifficulty) {
-                    "ZERO_START" -> "Pondasi Nol"
-                    "FOUNDATION" -> "Pondasi"
-                    "OLYMPIC_SPEED" -> "Speed Drill"
-                    else -> "Standar"
-                }
-                BentoTile(modifier = Modifier.animateContentSize()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                BentoTile {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                SubjectDotLabel(label = currentQuiz.topicLabel, dotColor = LockInColors.Accent, modifier = Modifier.weight(1f, fill = false))
-                                StatusPill("${elapsedQuizSec}d", fg = LockInColors.Muted, bg = LockInColors.SurfaceAlt)
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            PromptHeaderActionRow(
-                                hasCanvasResult = lastCanvasResult != null,
-                                onOpenCanvas = {
-                                    vm.openScratchpad(currentQuiz.question) { res ->
-                                        lastCanvasResult = res
+                            QuietChip(
+                                label = "Topik: $selectedTopicLabel",
+                                active = quizNodeId != "ADAPTIVE",
+                                hasDisclosure = true,
+                                onClick = { showQuizTopicSheet = true }
+                            )
+                            Text("${elapsedQuizSec} dtk", style = MaterialTheme.typography.labelMedium, color = LockInColors.Subtle)
+                        }
+
+                        SubjectDotLabel(label = currentQuiz.topicLabel, dotColor = LockInColors.Accent)
+
+                        Text(currentQuiz.question, style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QuietChip(
+                                label = if (lastCanvasResult != null) "Coretan ✓" else "Coretan",
+                                active = lastCanvasResult != null,
+                                onClick = {
+                                    vm.openScratchpad(currentQuiz.question) { res -> lastCanvasResult = res }
+                                }
+                            )
+                            if (currentQuiz.hints.isNotEmpty()) {
+                                QuietChip(
+                                    label = if (hintLevel == 0) "Hint" else "Hint $hintLevel/${currentQuiz.hints.size}",
+                                    active = hintLevel > 0,
+                                    hasDisclosure = true,
+                                    onClick = {
+                                        if (hintLevel == 0) hintLevel = 1
+                                        showHintSheet = true
                                     }
-                                },
-                                onRefresh = {
+                                )
+                            }
+                            QuietChip(
+                                label = "Acak",
+                                active = false,
+                                onClick = {
                                     val target = if (quizNodeId == "ADAPTIVE") null else quizNodeId
                                     currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, target)
                                     quizAnswerInput = ""
-                                    showSolution = false
                                     lastAnswerCorrect = null
                                     hintLevel = 0
                                     lastCanvasResult = null
@@ -916,182 +618,51 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            StatusPill("Tahap: $stageText", fg = LockInColors.AccentHi, bg = LockInColors.AccentBg)
-                            if (currentQuiz.hints.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(LockInColors.SurfaceAlt)
-                                        .border(1.dp, LockInColors.Hairline, RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            hintLevel = (hintLevel + 1).coerceAtMost(currentQuiz.hints.size)
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    val nextLabel = when (hintLevel) {
-                                        0 -> "Hint 1: Konsep"
-                                        1 -> "Hint 2: Langkah Awal"
-                                        2 -> "Hint 3: Versi Inggris"
-                                        else -> "Semua Hint Terbuka"
-                                    }
-                                    Text(nextLabel, style = MaterialTheme.typography.labelSmall, color = LockInColors.Ink)
-                                }
-                            }
-                        }
-
-                        Text(currentQuiz.question, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
-
-                        if (currentQuiz.adaptiveTip.isNotBlank()) {
-                            Text("Adaptif: ${currentQuiz.adaptiveTip}", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
-                        }
-
-                        // Progressive 3-Level Hint Ladder
-                        AnimatedVisibility(
-                            visible = hintLevel > 0 && currentQuiz.hints.isNotEmpty(),
-                            enter = fadeIn(tween(180, easing = EmilEaseOut)) + expandVertically(tween(200, easing = EmilEaseOut)),
-                            exit = fadeOut(tween(120, easing = EmilEaseOut)) + shrinkVertically(tween(140, easing = EmilEaseOut))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(LockInColors.Bg)
-                                    .border(1.dp, LockInColors.Hairline, RoundedCornerShape(12.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("BANTUAN BERTAHAP ($hintLevel/${currentQuiz.hints.size})", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                                currentQuiz.hints.take(hintLevel).forEachIndexed { i, h ->
-                                    Text("${i + 1}. $h", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
-                                }
-                            }
-                        }
-
-                        lastCanvasResult?.let { cv ->
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "Canvas: ${cv.detectedStepsCount} baris · ${cv.efficiencyRating} · ${cv.workflowFeedback}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = LockInColors.Muted
-                                )
-                                if (!cv.candidateAnswer.isNullOrBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(LockInColors.AccentBg)
-                                            .border(1.dp, LockInColors.Accent.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
-                                            .clickable { quizAnswerInput = cv.candidateAnswer }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = "Pakai jawaban Canvas: ${cv.candidateAnswer}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = LockInColors.AccentHi,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                            }
+                        lastCanvasResult?.candidateAnswer?.takeIf { it.isNotBlank() }?.let { cand ->
+                            QuietChip(
+                                label = "Pakai hasil coretan: $cand",
+                                active = true,
+                                onClick = { quizAnswerInput = cand }
+                            )
                         }
 
                         OutlinedTextField(
                             value = quizAnswerInput,
                             onValueChange = { quizAnswerInput = it },
-                            label = { Text("Jawaban (angka, pecahan 3/2, atau ekspresi)") },
+                            label = { Text("Jawaban") },
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp)
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            LiquidGlassButton(
+                                onClick = { showSolutionSheet = true },
+                                modifier = Modifier.weight(0.42f).height(48.dp)
+                            ) {
+                                Text("Langkah", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
+                            }
                             LiquidGlassPrimaryButton(
                                 onClick = {
                                     val dur = elapsedQuizSec.coerceAtLeast(1)
                                     val ok = vm.submitPracticeAnswer(currentQuiz, quizAnswerInput, dur, lastCanvasResult)
                                     lastAnswerCorrect = ok
-                                    showSolution = true
                                     if (ok) quizAnswerInput = ""
+                                    showSolutionSheet = true
                                 },
-                                modifier = Modifier.weight(1f)
+                                enabled = quizAnswerInput.isNotBlank(),
+                                modifier = Modifier.weight(0.58f).height(48.dp)
                             ) {
                                 Text("Periksa", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
-                            }
-                            LiquidGlassButton(
-                                onClick = { showSolution = !showSolution },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(if (showSolution) "Tutup" else "Langkah", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        if (showSolution) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(LockInColors.Bg)
-                                    .border(1.dp, LockInColors.Hairline, RoundedCornerShape(12.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                currentQuiz.solutionSteps.forEach { step ->
-                                    Text("* $step", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                // Cross-Skill Bridge: Practice explaining this exact problem in English Speaking Lab
-                                LiquidGlassButton(
-                                    onClick = {
-                                        currentOralMath = currentQuiz
-                                        oralMode = 0
-                                        showOralHints = true
-                                        selectedTab = 1
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    PhosphorIcon(R.drawable.ic_mic, tint = LockInColors.AccentHi, size = 15.dp)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Jelaskan Soal Ini di Speaking", color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
-                                }
-
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    if (lastAnswerCorrect == false) {
-                                        LiquidGlassButton(
-                                            onClick = {
-                                                // Drill same concept immediately to fix mistake pattern
-                                                currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, currentQuiz.nodeId)
-                                                quizAnswerInput = ""
-                                                showSolution = false
-                                                lastAnswerCorrect = null
-                                                hintLevel = if (isBeginnerStage) 1 else 0
-                                                lastCanvasResult = null
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text("Ulang Pola Serupa", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        }
-                                    }
-                                    LiquidGlassPrimaryButton(
-                                        onClick = {
-                                            val target = if (quizNodeId == "ADAPTIVE") null else quizNodeId
-                                            currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, target)
-                                            quizAnswerInput = ""
-                                            showSolution = false
-                                            lastAnswerCorrect = null
-                                            hintLevel = 0
-                                            lastCanvasResult = null
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text("Soal Berikutnya", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    }
-                                }
                             }
                         }
                     }
                 }
             }
         } else {
-            // TAB 3: ACADEMIC WRITING LAB (IELTS Task 2, IELTS Task 1, Research & Scholarship Writing)
+            // TAB 3: DISTRACTION-FREE ACADEMIC WRITING PAD (Scaffold & 8-Factor Audit in sheets)
             item {
-                SegmentedPillBar(
+                QuietSubTabRow(
                     options = listOf("IELTS T2", "IELTS T1", "Riset"),
                     selectedIndex = writingTrackIdx,
                     onSelect = { writingTrackIdx = it }
@@ -1105,122 +676,59 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                     Regex("[a-zA-Z0-9']+").findAll(writingDraft.trim()).count()
                 }
 
-                BentoTile(modifier = Modifier.animateContentSize()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                BentoTile {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SubjectDotLabel(label = activeWritingPrompt.label, dotColor = LockInColors.ShortBreak, modifier = Modifier.weight(1f))
-                            Spacer(Modifier.width(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(LockInColors.SurfaceAlt)
-                                    .border(1.dp, LockInColors.Hairline, RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        writingPromptIdx = (writingPromptIdx + 1) % trackPrompts.size
-                                        writingDraft = ""
-                                        lastWritingEval = null
-                                        writingStartedAtMs = System.currentTimeMillis()
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                PhosphorIcon(R.drawable.ic_refresh, tint = LockInColors.Accent, size = 13.dp)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Topik Lain", style = MaterialTheme.typography.labelMedium, color = LockInColors.Accent)
-                            }
+                            Text(
+                                text = "$liveWords / $goalWords kata",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (liveWords >= goalWords) LockInColors.Good else LockInColors.Muted,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
 
                         Text(activeWritingPrompt.prompt, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (showWritingScaffold) "Sembunyikan Kerangka" else "Buka Kerangka & Frasa",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LockInColors.Accent,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clickable { showWritingScaffold = !showWritingScaffold }
-                                    .padding(vertical = 4.dp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QuietChip(
+                                label = "Kerangka & Frasa",
+                                active = false,
+                                hasDisclosure = true,
+                                onClick = { showWritingGuideSheet = true }
                             )
-                            StatusPill(
-                                text = "$liveWords / $goalWords kata" + if (isZero) " (Starter)" else "",
-                                fg = if (liveWords >= goalWords) LockInColors.Good else LockInColors.Muted,
-                                bg = if (liveWords >= goalWords) LockInColors.GoodBg else LockInColors.SurfaceAlt
+                            QuietChip(
+                                label = "Acak",
+                                active = false,
+                                onClick = {
+                                    writingPromptIdx = (writingPromptIdx + 1) % trackPrompts.size
+                                    writingDraft = ""
+                                    lastWritingEval = null
+                                    writingStartedAtMs = System.currentTimeMillis()
+                                }
                             )
-                        }
-
-                        AnimatedVisibility(
-                            visible = showWritingScaffold,
-                            enter = fadeIn(tween(180, easing = EmilEaseOut)) + expandVertically(tween(200, easing = EmilEaseOut)),
-                            exit = fadeOut(tween(120, easing = EmilEaseOut)) + shrinkVertically(tween(140, easing = EmilEaseOut))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(LockInColors.Bg)
-                                    .border(1.dp, LockInColors.Hairline, RoundedCornerShape(12.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("STRUKTUR PARAGRAF", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                                activeWritingPrompt.structureSlots.forEach { slot ->
-                                    Text(slot, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                Text("Frasa Akademik (ketuk untuk sisipkan)", style = MaterialTheme.typography.labelSmall, color = LockInColors.ShortBreak)
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    activeWritingPrompt.phraseBank.forEach { phrase ->
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(LockInColors.SurfaceAlt)
-                                                .border(1.dp, LockInColors.Hairline, RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    val sep = if (writingDraft.isBlank() || writingDraft.endsWith(" ") || writingDraft.endsWith("\n")) "" else " "
-                                                    writingDraft += sep + phrase.removeSuffix("...") + " "
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(phrase, style = MaterialTheme.typography.labelSmall, color = LockInColors.Ink)
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = "Contoh pembuka: ${activeWritingPrompt.modelOpening}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = LockInColors.Muted
-                                )
-                            }
                         }
 
                         OutlinedTextField(
                             value = writingDraft,
                             onValueChange = { writingDraft = it },
-                            label = { Text("Tulis paragraf / esai akademik (Bahasa Inggris)") },
+                            label = { Text("Tulis dalam Bahasa Inggris...") },
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 6,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(14.dp)
                         )
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             LiquidGlassButton(
                                 onClick = {
                                     writingDraft = ""
                                     lastWritingEval = null
                                 },
-                                modifier = Modifier.weight(0.35f)
+                                modifier = Modifier.weight(0.35f).height(48.dp)
                             ) {
                                 Text("Reset", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
                             }
@@ -1228,9 +736,10 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 onClick = {
                                     val dur = ((System.currentTimeMillis() - writingStartedAtMs) / 1000L).toInt().coerceAtLeast(10)
                                     lastWritingEval = vm.submitAcademicWriting(activeWritingPrompt, writingDraft, dur)
+                                    showWritingAuditSheet = true
                                 },
                                 enabled = writingDraft.isNotBlank(),
-                                modifier = Modifier.weight(0.65f)
+                                modifier = Modifier.weight(0.65f).height(48.dp)
                             ) {
                                 Text("Periksa Tulisan", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
                             }
@@ -1239,162 +748,594 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                 }
             }
 
+            // Compact 1-Row Result Card -> taps open full 8-Factor Writing Audit Sheet
             lastWritingEval?.let { ev ->
                 item {
-                    BentoTile {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("DIAGNOSA ACADEMIC WRITING", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                                StatusPill(
-                                    text = "Band ~${ev.estimatedBand} · ${ev.overallScore}/100",
-                                    fg = if (ev.passedTarget) LockInColors.Good else LockInColors.AccentHi,
-                                    bg = if (ev.passedTarget) LockInColors.GoodBg else LockInColors.AccentBg
-                                )
-                            }
-                            Text(
-                                "${ev.wordCount} kata · ${ev.sentenceCount} kalimat · ${ev.paragraphCount} paragraf",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LockInColors.Muted
-                            )
-
-                            listOf(
-                                "Task Response" to ev.taskScore,
-                                "Coherence & Cohesion" to ev.cohesionScore,
-                                "Lexical & Academic Tone" to ev.lexicalScore,
-                                "Grammar Range" to ev.grammarScore
-                            ).forEach { (label, score) ->
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(label, style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink)
-                                        Text("$score/100", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
-                                    }
-                                    LinearProgressIndicator(
-                                        progress = { score / 100f },
-                                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                                        color = LockInColors.Accent,
-                                        trackColor = LockInColors.SurfaceAlt
-                                    )
-                                }
-                            }
-
-                            if (ev.subSkills.isNotEmpty()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text("AUDIT 8 SUB-SKILL PENULISAN", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
-                                ev.subSkills.forEach { sub ->
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(LockInColors.Bg)
-                                            .border(1.dp, LockInColors.Hairline, RoundedCornerShape(10.dp))
-                                            .padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(sub.title, style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                            Spacer(Modifier.width(6.dp))
-                                            StatusPill(
-                                                text = "${sub.status} · ${sub.metricLabel}",
-                                                fg = when (sub.status) {
-                                                    "KUAT" -> LockInColors.Good
-                                                    "KURANG" -> LockInColors.Urgent
-                                                    else -> LockInColors.AccentHi
-                                                },
-                                                bg = when (sub.status) {
-                                                    "KUAT" -> LockInColors.GoodBg
-                                                    "KURANG" -> LockInColors.UrgentBg
-                                                    else -> LockInColors.AccentBg
-                                                }
-                                            )
-                                        }
-                                        Text(sub.diagnosis, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
-                                        if (sub.status != "KUAT") {
-                                            Text("Cara perbaiki: ${sub.howToFix}", style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    IosInsetGroup {
+                        IosDisclosureRow(
+                            title = "Audit 8 Sub-Skill Writing",
+                            subtitle = "${ev.wordCount} kata · ${ev.sentenceCount} kalimat · ${ev.overallScore}/100",
+                            value = "Band ~${ev.estimatedBand}",
+                            valueColor = LockInColors.AccentHi,
+                            leadingIconRes = R.drawable.ic_file_text,
+                            onClick = { showWritingAuditSheet = true }
+                        )
                     }
                 }
             }
         }
-
-        item { Spacer(Modifier.height(16.dp)) }
     }
 
+    // SHEET 1: Timer Target Picker
     if (showTargetPickerSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showTargetPickerSheet = false },
-            containerColor = LockInColors.Surface
+        CalmBottomSheet(
+            onDismissRequest = { showTargetPickerSheet = false }
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("Pilih Target Sesi", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                val cats = listOf("MATH", "PHYSICS", "ENGLISH", "PROJECT")
                 SegmentedPillBar(
-                    options = listOf("MATH", "PHYSICS", "ENGLISH", "PROJECT", "CONTROL_ROBOTICS", "PERCEPTION_CV"),
-                    selectedIndex = listOf("MATH", "PHYSICS", "ENGLISH", "PROJECT", "CONTROL_ROBOTICS", "PERCEPTION_CV").indexOf(selectedCategory).coerceAtLeast(0),
-                    onSelect = { idx ->
-                        selectedCategory = listOf("MATH", "PHYSICS", "ENGLISH", "PROJECT", "CONTROL_ROBOTICS", "PERCEPTION_CV")[idx]
-                    }
+                    options = listOf("Math", "Fisika", "Inggris", "Proyek"),
+                    selectedIndex = cats.indexOf(selectedCategory).coerceAtLeast(0),
+                    onSelect = { idx -> selectedCategory = cats[idx] }
                 )
                 LazyColumn(
-                    modifier = Modifier.height(300.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.height(280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (selectedCategory == "PROJECT") {
                         items(state.projects, key = { it.id }) { p ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(LockInColors.SurfaceAlt)
-                                    .clickable {
-                                        selectedTargetId = p.id
-                                        selectedTargetTitle = p.title
-                                        showTargetPickerSheet = false
-                                    }
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(p.title, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink, modifier = Modifier.weight(1f))
-                                Text("${p.loggedMinutes}m", style = MaterialTheme.typography.labelMedium, color = LockInColors.Accent)
-                            }
+                            IosDisclosureRow(
+                                title = p.title,
+                                value = "${p.loggedMinutes}m",
+                                leadingDotColor = LockInColors.ShortBreak,
+                                onClick = {
+                                    selectedTargetId = p.id
+                                    selectedTargetTitle = p.title
+                                    showTargetPickerSheet = false
+                                }
+                            )
                         }
                     } else {
                         val list = state.masteryNodes.filter { it.pillar == selectedCategory }
                         items(list, key = { it.id }) { n ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(LockInColors.SurfaceAlt)
-                                    .clickable {
-                                        selectedTargetId = n.id
-                                        selectedTargetTitle = n.title
-                                        showTargetPickerSheet = false
-                                    }
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(n.title, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink, modifier = Modifier.weight(1f))
-                                Text("${n.completedProblems}/${n.targetProblems}", style = MaterialTheme.typography.labelMedium, color = LockInColors.Accent)
-                            }
+                            IosDisclosureRow(
+                                title = n.title,
+                                value = "${n.completedProblems}/${n.targetProblems}",
+                                leadingDotColor = LockInColors.Accent,
+                                onClick = {
+                                    selectedTargetId = n.id
+                                    selectedTargetTitle = n.title
+                                    showTargetPickerSheet = false
+                                }
+                            )
                         }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
             }
+        }
+    }
+
+    // SHEET 2: Speaking Structure & Anti-Hmm Guide
+    if (showOralGuideSheet) {
+        CalmBottomSheet(
+            onDismissRequest = { showOralGuideSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Kerangka Bicara", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                activeOralOutline.forEach { step ->
+                    Text(step, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
+                }
+                if (oralMode == 2 && currentInterview.keyPointsToHit.isNotEmpty()) {
+                    IosSectionLabel("Poin Inti")
+                    currentInterview.keyPointsToHit.forEach { pt ->
+                        Text("• $pt", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
+                    }
+                }
+                IosSectionLabel("Frasa Jembatan (Pengganti 'hmm / eee')")
+                activeOralBridges.forEach { phrase ->
+                    Text("• \"$phrase\"", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // SHEET 3: Optional English ASR Transcript
+    if (showAsrSheet) {
+        CalmBottomSheet(
+            onDismissRequest = { showAsrSheet = false }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Transkrip Inggris (ASR)", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                Text(
+                    "Opsional: tangkap atau ketik teks ucapan Bahasa Inggris agar audit isi, transisi, dan filler verbal ikut dinilai.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LockInColors.Muted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassPrimaryButton(
+                        onClick = {
+                            if (transcriptState.isListening) {
+                                vm.stopEnglishTranscript()
+                            } else {
+                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                if (granted) vm.startEnglishTranscript() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        enabled = !isRecording,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (transcriptState.isListening) "Stop ASR" else "Tangkap Ucapan",
+                            color = LockInColors.OnAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (transcriptState.finalTranscript.isNotBlank()) {
+                        LiquidGlassButton(onClick = { vm.clearEnglishTranscript() }) {
+                            Text("Hapus", color = LockInColors.Muted)
+                        }
+                    }
+                }
+                if (transcriptState.livePartialText.isNotBlank()) {
+                    Text(transcriptState.livePartialText, style = MaterialTheme.typography.bodyMedium, color = LockInColors.AccentHi)
+                }
+                OutlinedTextField(
+                    value = transcriptState.finalTranscript,
+                    onValueChange = { vm.updateManualTranscript(it) },
+                    label = { Text("Teks ucapan Inggris") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // SHEET 4: Full 8-Factor Speaking Audit
+    if (showSpeakingAuditSheet && lastSpeakingAudit != null) {
+        val audit = lastSpeakingAudit!!
+        CalmBottomSheet(
+            onDismissRequest = { showSpeakingAuditSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Audit 8 Faktor Speaking", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                    StatusPill("Band ~${audit.estimatedBand} · ${audit.overallScore}/100")
+                }
+                Text(audit.summaryAdvice, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
+                audit.subSkills.forEach { sub ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LockInColors.Bg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(sub.title, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink, modifier = Modifier.weight(1f))
+                            StatusPill(
+                                text = sub.metricLabel,
+                                fg = when (sub.status) {
+                                    "KUAT" -> LockInColors.Good
+                                    "KURANG" -> LockInColors.Urgent
+                                    else -> LockInColors.AccentHi
+                                },
+                                bg = when (sub.status) {
+                                    "KUAT" -> LockInColors.GoodBg
+                                    "KURANG" -> LockInColors.UrgentBg
+                                    else -> LockInColors.AccentBg
+                                }
+                            )
+                        }
+                        Text(sub.diagnosis, style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
+                        if (sub.status != "KUAT") {
+                            Text("Perbaikan: ${sub.howToFix}", style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // SHEET 5: Inspected Recording Detail
+    inspectedRecording?.let { rec ->
+        CalmBottomSheet(
+            onDismissRequest = { inspectedRecording = null }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill(rec.selfRating)
+                    Text("${rec.durationSeconds}d · Struk ${rec.structureScore} · F0 ${rec.pitchVarianceHz.toInt()}Hz", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
+                }
+                Text(rec.promptTitle, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
+                if (rec.weaknessTags.isNotBlank()) {
+                    Text(rec.weaknessTags, style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi)
+                }
+                if (rec.coachingAdvice.isNotBlank()) {
+                    Text(rec.coachingAdvice, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (rec.filePath.isNotBlank()) {
+                        LiquidGlassPrimaryButton(
+                            onClick = {
+                                if (playingId == rec.id) {
+                                    vm.stopOralPlayback()
+                                    playingId = null
+                                } else {
+                                    playingId = rec.id
+                                    vm.playOralRecording(rec.filePath) { playingId = null }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (playingId == rec.id) "Stop" else "Putar", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    LiquidGlassButton(
+                        onClick = {
+                            if (playingId == rec.id) playingId = null
+                            vm.deleteOralRecording(rec)
+                            inspectedRecording = null
+                        },
+                        tint = LockInColors.Urgent,
+                        modifier = Modifier.weight(0.5f)
+                    ) {
+                        Text("Hapus", color = LockInColors.Urgent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // SHEET 6: Progressive 3-Level Hint Ladder
+    if (showHintSheet && currentQuiz.hints.isNotEmpty()) {
+        CalmBottomSheet(
+            onDismissRequest = { showHintSheet = false }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Hint Bertahap", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                    StatusPill("$hintLevel / ${currentQuiz.hints.size}")
+                }
+                currentQuiz.hints.take(hintLevel.coerceAtLeast(1)).forEachIndexed { i, h ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LockInColors.Bg)
+                            .padding(12.dp)
+                    ) {
+                        Text("Hint ${i + 1}", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
+                        Spacer(Modifier.height(2.dp))
+                        Text(h, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
+                    }
+                }
+                if (hintLevel < currentQuiz.hints.size) {
+                    LiquidGlassPrimaryButton(
+                        onClick = { hintLevel = (hintLevel + 1).coerceAtMost(currentQuiz.hints.size) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Buka Hint Berikutnya", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // SHEET 7: Quiz Solution & Next Drill
+    if (showSolutionSheet) {
+        CalmBottomSheet(
+            onDismissRequest = { showSolutionSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pembahasan", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                    lastAnswerCorrect?.let { ok ->
+                        StatusPill(
+                            text = if (ok) "Benar" else "Perlu Ulang",
+                            fg = if (ok) LockInColors.Good else LockInColors.Urgent,
+                            bg = if (ok) LockInColors.GoodBg else LockInColors.UrgentBg
+                        )
+                    }
+                }
+                currentQuiz.solutionSteps.forEachIndexed { idx, step ->
+                    Text("${idx + 1}. $step", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
+                }
+                LiquidGlassButton(
+                    onClick = {
+                        currentOralMath = currentQuiz
+                        oralMode = 0
+                        showSolutionSheet = false
+                        selectedTab = 1
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PhosphorIcon(R.drawable.ic_mic, tint = LockInColors.AccentHi, size = 15.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Jelaskan di Speaking", color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (lastAnswerCorrect == false) {
+                        LiquidGlassButton(
+                            onClick = {
+                                currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, currentQuiz.nodeId)
+                                quizAnswerInput = ""
+                                lastAnswerCorrect = null
+                                hintLevel = if (isBeginnerStage) 1 else 0
+                                lastCanvasResult = null
+                                showSolutionSheet = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Ulang Pola", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    LiquidGlassPrimaryButton(
+                        onClick = {
+                            val target = if (quizNodeId == "ADAPTIVE") null else quizNodeId
+                            currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, target)
+                            quizAnswerInput = ""
+                            lastAnswerCorrect = null
+                            hintLevel = 0
+                            lastCanvasResult = null
+                            showSolutionSheet = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Soal Berikutnya", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // SHEET 8: Writing Structure & Phrasebank
+    if (showWritingGuideSheet) {
+        CalmBottomSheet(
+            onDismissRequest = { showWritingGuideSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Kerangka & Frasa Akademik", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                activeWritingPrompt.structureSlots.forEach { slot ->
+                    Text(slot, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
+                }
+                IosSectionLabel("Ketuk Frasa untuk Sisipkan")
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    activeWritingPrompt.phraseBank.forEach { phrase ->
+                        QuietChip(
+                            label = phrase,
+                            active = false,
+                            onClick = {
+                                val sep = if (writingDraft.isBlank() || writingDraft.endsWith(" ") || writingDraft.endsWith("\n")) "" else " "
+                                writingDraft += sep + phrase.removeSuffix("...") + " "
+                                showWritingGuideSheet = false
+                            }
+                        )
+                    }
+                }
+                Text("Contoh pembuka: ${activeWritingPrompt.modelOpening}", style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // SHEET 9: Full 8-Factor Academic Writing Audit
+    if (showWritingAuditSheet && lastWritingEval != null) {
+        val ev = lastWritingEval!!
+        CalmBottomSheet(
+            onDismissRequest = { showWritingAuditSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Audit 8 Sub-Skill Writing", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                    StatusPill("Band ~${ev.estimatedBand} · ${ev.overallScore}/100")
+                }
+                Text("${ev.wordCount} kata · ${ev.sentenceCount} kalimat · ${ev.paragraphCount} paragraf", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
+
+                listOf(
+                    "Task Response" to ev.taskScore,
+                    "Coherence & Cohesion" to ev.cohesionScore,
+                    "Lexical & Tone" to ev.lexicalScore,
+                    "Grammar Range" to ev.grammarScore
+                ).forEach { (label, score) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(label, style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink)
+                            Text("$score/100", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
+                        }
+                        CalmProgressBar(progress = score / 100f)
+                    }
+                }
+
+                ev.subSkills.forEach { sub ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LockInColors.Bg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(sub.title, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink, modifier = Modifier.weight(1f))
+                            StatusPill(
+                                text = sub.metricLabel,
+                                fg = when (sub.status) {
+                                    "KUAT" -> LockInColors.Good
+                                    "KURANG" -> LockInColors.Urgent
+                                    else -> LockInColors.AccentHi
+                                },
+                                bg = when (sub.status) {
+                                    "KUAT" -> LockInColors.GoodBg
+                                    "KURANG" -> LockInColors.UrgentBg
+                                    else -> LockInColors.AccentBg
+                                }
+                            )
+                        }
+                        Text(sub.diagnosis, style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
+                        if (sub.status != "KUAT") {
+                            Text("Perbaikan: ${sub.howToFix}", style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+    // SHEET 10: Quiz Topic Picker (zero horizontal chip clipping)
+    if (showQuizTopicSheet) {
+        val practiceNodes = state.masteryNodes.filter { it.pillar == "MATH" || it.pillar == "PHYSICS" }
+        CalmBottomSheet(
+            onDismissRequest = { showQuizTopicSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Pilih Topik Latihan", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                LazyColumn(
+                    modifier = Modifier.height(300.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    item {
+                        IosDisclosureRow(
+                            title = "Adaptif (Rekomendasi BKT)",
+                            leadingDotColor = LockInColors.Accent,
+                            value = if (quizNodeId == "ADAPTIVE") "Aktif" else null,
+                            valueColor = LockInColors.AccentHi,
+                            onClick = {
+                                quizNodeId = "ADAPTIVE"
+                                currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, null)
+                                quizAnswerInput = ""
+                                lastAnswerCorrect = null
+                                hintLevel = 0
+                                lastCanvasResult = null
+                                showQuizTopicSheet = false
+                            }
+                        )
+                    }
+                    items(practiceNodes, key = { it.id }) { n ->
+                        IosDisclosureRow(
+                            title = n.title.substringBefore(" ("),
+                            leadingDotColor = if (n.pillar == "PHYSICS") LockInColors.ShortBreak else LockInColors.Accent,
+                            value = if (quizNodeId == n.id) "Aktif" else null,
+                            valueColor = LockInColors.AccentHi,
+                            onClick = {
+                                quizNodeId = n.id
+                                currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, n.id)
+                                quizAnswerInput = ""
+                                lastAnswerCorrect = null
+                                hintLevel = 0
+                                lastCanvasResult = null
+                                showQuizTopicSheet = false
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuietChip(
+    label: String,
+    active: Boolean,
+    hasDisclosure: Boolean = false,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 34.dp)
+            .clip(shape)
+            .background(if (active) LockInColors.AccentBg else LockInColors.SurfaceAlt)
+            .border(
+                0.75.dp,
+                if (active) LockInColors.Accent.copy(alpha = 0.25f) else LockInColors.Hairline,
+                shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (active) LockInColors.AccentHi else LockInColors.Muted,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+        if (hasDisclosure) {
+            PhosphorIcon(
+                resId = R.drawable.ic_caret_right,
+                tint = if (active) LockInColors.AccentHi else LockInColors.Subtle,
+                size = 12.dp
+            )
         }
     }
 }
@@ -1406,45 +1347,25 @@ private fun PromptHeaderActionRow(
     onRefresh: () -> Unit
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(
+        Box(
             modifier = Modifier
-                .defaultMinSize(minHeight = 36.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(34.dp)
+                .clip(CircleShape)
                 .background(if (hasCanvasResult) LockInColors.AccentBg else LockInColors.SurfaceAlt)
-                .border(
-                    1.dp,
-                    if (hasCanvasResult) LockInColors.Accent.copy(alpha = 0.45f) else LockInColors.Hairline,
-                    RoundedCornerShape(10.dp)
-                )
-                .clickable { onOpenCanvas() }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clickable(onClick = onOpenCanvas),
+            contentAlignment = Alignment.Center
         ) {
-            PhosphorIcon(
-                R.drawable.ic_pencil,
-                tint = if (hasCanvasResult) LockInColors.AccentHi else LockInColors.Ink,
-                size = 13.dp
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                "Canvas",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (hasCanvasResult) LockInColors.AccentHi else LockInColors.Ink
-            )
+            PhosphorIcon(R.drawable.ic_pencil, tint = if (hasCanvasResult) LockInColors.AccentHi else LockInColors.Ink, size = 15.dp)
         }
-        Row(
+        Box(
             modifier = Modifier
-                .defaultMinSize(minHeight = 36.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(34.dp)
+                .clip(CircleShape)
                 .background(LockInColors.SurfaceAlt)
-                .border(1.dp, LockInColors.Hairline, RoundedCornerShape(10.dp))
-                .clickable { onRefresh() }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clickable(onClick = onRefresh),
+            contentAlignment = Alignment.Center
         ) {
-            PhosphorIcon(R.drawable.ic_refresh, tint = LockInColors.Accent, size = 13.dp)
-            Spacer(Modifier.width(4.dp))
-            Text("Acak", style = MaterialTheme.typography.labelMedium, color = LockInColors.Accent)
+            PhosphorIcon(R.drawable.ic_refresh, tint = LockInColors.Accent, size = 15.dp)
         }
     }
 }
