@@ -1,8 +1,12 @@
 <div align="center">
-  <img src="docs/assets/lockin-banner.svg" alt="Lock-In OS Banner" width="100%" />
+  <img src="docs/assets/logo.png" alt="Lock-In OS App Logo" width="112" />
 
-  <br />
-  <br />
+  <h1>Lock-In OS</h1>
+
+  <p>
+    <strong>Native Android adaptive study engine, multi-modal detection lab, and scholarship execution companion.</strong><br />
+    Built for zero-friction daily deep work across Mathematics, Physics, English Speaking, and Academic Writing.
+  </p>
 
   <p>
     <a href="https://github.com/alfar1zi/lockin-scholar/releases/latest">
@@ -14,11 +18,6 @@
     <img src="https://img.shields.io/badge/Kotlin-2.0%20%7C%20Compose-4A6B5D?style=for-the-badge" alt="Kotlin and Compose" />
     <img src="https://img.shields.io/badge/Android-API%2026%2B-7D6652?style=for-the-badge" alt="Android API 26+" />
     <img src="https://img.shields.io/badge/Unit%20Tests-44%20Passing-4A6B5D?style=for-the-badge" alt="44 Unit Tests Passing" />
-  </p>
-
-  <p>
-    <strong>Native Android adaptive study engine, multi-modal detection lab, and scholarship execution companion.</strong><br />
-    Built for zero-friction daily deep work across Mathematics, Physics, English Speaking, and Academic Writing.
   </p>
 </div>
 
@@ -196,14 +195,19 @@ sequenceDiagram
 
 Designed specifically for long multi-hour study sessions without harsh white glare or red timer anxiety.
 
-<div align="center">
-  <img src="docs/assets/palette-strip.svg" alt="Warm Sage and Linen Color Palette" width="100%" />
-</div>
+| Token Role | Light Mode (Default) | Dark Mode (Night 1:1) | Usage |
+| :--- | :--- | :--- | :--- |
+| **Canvas** | `#F4F5F0` | `#161A17` | Low-glare Warm Alabaster / Deep Moss background |
+| **Card Surface** | `#FAFBF8` | `#1E2420` | Soft Linen containers with crisp 1dp border (`#DCE0D5` / `#2D3530`) |
+| **Track / Nested** | `#EAECE4` | `#272F2A` | Timer track, secondary controls, muted inputs |
+| **Focus Ring & CTA** | `#4A6B5D` | `#7BA190` | Deep Calm Sage active focus state and primary buttons |
+| **Short Break Ring** | `#4E6E80` | `#7A9EB3` | Muted Slate Blue 5-minute rest transition |
+| **Long Break Ring** | `#7D6652` | `#B0947D` | Warm Clay extended rest transition |
+| **Destructive** | `#A8544E` | `#D07A74` | Dusty Terracotta delete / danger actions |
 
-- **Low-glare surfaces**: Warm Alabaster canvas (`#F4F5F0`) paired 1:1 with Deep Moss (`#161A17`) to avoid pure `#FFFFFF` eye strain and pure `#000000` OLED smearing.
 - **Calm category coding**: Single muted label with a 6dp dot indicator instead of multi-colored noisy cards.
 - **Tabular numerals**: Timer digits enforce `tnum` font features so horizontal width never jitters each second.
-- **No flashing completion alerts**: Ring transitions smoothly over 500ms (`EmilEaseInOut`) from Focus Sage (`#4A6B5D`) to Short Break Slate Blue (`#4E6E80`) or Long Break Warm Clay (`#7D6652`).
+- **No flashing completion alerts**: Ring transitions smoothly over 500ms (`EmilEaseInOut`) between Focus, Short Break, and Long Break.
 
 ---
 
@@ -242,7 +246,7 @@ Designed specifically for long multi-hour study sessions without harsh white gla
 │       │       └── ui/          # Compose screens, Warm Sage theme, interactive dialogs
 │       └── test/                # 44 JUnit tests covering all detection, BKT, and updater invariants
 └── docs/
-    ├── assets/                  # SVG banner and color system visual strip
+    ├── assets/                  # Real app launcher logo
     └── screenshots/             # Selected Android 15 UI showcase screens
 ```
 
