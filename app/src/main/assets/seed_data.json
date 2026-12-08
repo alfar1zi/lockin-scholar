@@ -1,0 +1,1731 @@
+{
+  "profile": {
+    "birthDate": "2006-10-12",
+    "schoolTrack": "MA MIPA (Lulus 2023/2024)",
+    "transcriptAvg": 90.0,
+    "fiveSemAvg": 89.2,
+    "physicsSem3": 84.0,
+    "baselineIelts": 5.5,
+    "ieltsIssuedDate": "2025-03-29",
+    "ieltsExpiryEpoch": 1806278400000,
+    "targetLevel": "S1",
+    "targetField": "Perception & Autonomy Engineering (EE, Control & Systems, Robotics, Computer Vision, Sensor Fusion, Embedded/IoT)"
+  },
+  "scholarships": [
+    {
+      "id": "sh_debrecen",
+      "name": "SH: University of Debrecen",
+      "program": "BSc Computer Science (6 Semester)",
+      "country": "Hungaria",
+      "level": "S1",
+      "fieldTags": [
+        "CS",
+        "AI",
+        "ML",
+        "Computer Vision"
+      ],
+      "priorityRank": 1,
+      "fitRank": 1,
+      "status": "OPEN",
+      "openDateEpoch": 1793491200000,
+      "deadlineEpoch": 1800018000000,
+      "deadlineApprox": "~15 Jan 2027, 14:00 CET",
+      "portalUrl": "https://apply.stipendiumhungaricum.hu/",
+      "infoUrl": "https://stipendiumhungaricum.hu/apply/",
+      "guidelinePdfUrl": "https://stipendiumhungaricum.hu/uploads/2025/11/BA_BSc_Call_for_Applications_2026_27.pdf",
+      "feeText": "Rp0 (Tuition + HUF 43.700/bln + Dorm/HUF 40.000 + Asuransi)",
+      "minAvgScore": 75.0,
+      "minIelts": 5.5,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 99,
+      "fitSummary": "Kurikulum resmi memuat Foundations of AI, Machine Learning in Practice, dan Image Processing in Practice. Gelar EU membuka pintu S2 TU Delft, Eindhoven, atau RWTH menuju industri semikonduktor/autonomi.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Daftar ganda (TPF + Kemdiktisaintek)",
+          "date": "~15 Jan 2027, 14:00 CET",
+          "steps": [
+            "Kirim berkas di apply.stipendiumhungaricum.hu",
+            "Daftar juga lewat Sending Partner Indonesia (Kemdiktisaintek)",
+            "Pilih maksimal 2 program"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Pemeriksaan & nominasi Dikti",
+          "date": "~akhir Feb 2027",
+          "steps": [
+            "Sending Partner memeriksa berkas dan mengirim daftar nominasi ke TPF"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Ujian masuk Matematika (lisan & tulis)",
+          "date": "~Mar sampai Mei 2027",
+          "steps": [
+            "Daring dalam bahasa Inggris",
+            "Skor >=60% lolos (60 sampai 75% tahun persiapan, >75% langsung tahun 1)"
+          ]
+        },
+        {
+          "order": 4,
+          "title": "Pengumuman DreamApply",
+          "date": "~Jun sampai Jul 2027",
+          "steps": [
+            "Pantau email dan status di sistem DreamApply"
+          ]
+        },
+        {
+          "order": 5,
+          "title": "Visa & keberangkatan",
+          "date": "~Jul sampai Sep 2027",
+          "steps": [
+            "Urus visa pelajar, tiba di Hungaria paling lambat 30 Sep 2027"
+          ]
+        }
+      ],
+      "notes": "Cek stipendiumhungaricum.hu/apply tiap 2 sampai 3 hari untuk konfirmasi Call 2027/28.",
+      "acceptanceRateText": "~15-20% (Kuota Sending Partner)",
+      "acceptanceRatePct": 18.0,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "~Mar s.d. Mei 2027 (Slot WIB dijadwalkan via DreamApply)"
+    },
+    {
+      "id": "sh_miskolc",
+      "name": "SH: University of Miskolc",
+      "program": "BSc Computer Science Engineering (7 Semester)",
+      "country": "Hungaria",
+      "level": "S1",
+      "fieldTags": [
+        "CS",
+        "Engineering",
+        "Systems"
+      ],
+      "priorityRank": 2,
+      "fitRank": 8,
+      "status": "OPEN",
+      "openDateEpoch": 1793491200000,
+      "deadlineEpoch": 1800018000000,
+      "deadlineApprox": "~15 Jan 2027, 14:00 CET",
+      "portalUrl": "https://apply.stipendiumhungaricum.hu/",
+      "infoUrl": "https://stipendiumhungaricum.hu/apply/",
+      "guidelinePdfUrl": "https://stipendiumhungaricum.hu/uploads/2025/11/BA_BSc_Call_for_Applications_2026_27.pdf",
+      "feeText": "Rp0 (Tuition + HUF 43.700/bln + Dorm + Asuransi)",
+      "minAvgScore": 75.0,
+      "minIelts": 5.5,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 99,
+      "fitSummary": "Jalur pengaman terkuat di SH karena tanpa ujian masuk. Durasi 7 semester; membutuhkan 2 surat referensi bahasa Inggris dan medical certificate.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Daftar ganda (TPF + Kemdiktisaintek)",
+          "date": "~15 Jan 2027",
+          "steps": [
+            "Unggah IELTS 5.5, 2 surat referensi, motivation letter, dan medical certificate"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Nominasi Sending Partner",
+          "date": "~akhir Feb 2027",
+          "steps": [
+            "Tunggu verifikasi Kemdiktisaintek"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Seleksi berkas kampus",
+          "date": "~Mar sampai Mei 2027",
+          "steps": [
+            "Tanpa ujian masuk tercantum"
+          ]
+        },
+        {
+          "order": 4,
+          "title": "Pengumuman & visa",
+          "date": "~Jun sampai Sep 2027",
+          "steps": [
+            "Konfirmasi penerimaan dan pengurusan visa"
+          ]
+        }
+      ],
+      "notes": "Bisa dipasangkan dengan Debrecen atau Nyiregyhaza dalam kuota 2 pilihan program SH.",
+      "acceptanceRateText": "~20-25% (Jalur aman tanpa ujian)",
+      "acceptanceRatePct": 22.0,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "Tidak ada wawancara wajib"
+    },
+    {
+      "id": "sh_nyiregyhaza",
+      "name": "SH: University of Nyiregyhaza",
+      "program": "BSc Computer Science Engineering",
+      "country": "Hungaria",
+      "level": "S1",
+      "fieldTags": [
+        "CS",
+        "IoT",
+        "Embedded",
+        "Network"
+      ],
+      "priorityRank": 3,
+      "fitRank": 3,
+      "status": "OPEN",
+      "openDateEpoch": 1793491200000,
+      "deadlineEpoch": 1800018000000,
+      "deadlineApprox": "~15 Jan 2027, 14:00 CET",
+      "portalUrl": "https://apply.stipendiumhungaricum.hu/",
+      "infoUrl": "https://stipendiumhungaricum.hu/apply/",
+      "guidelinePdfUrl": "https://stipendiumhungaricum.hu/uploads/2025/11/BA_BSc_Call_for_Applications_2026_27.pdf",
+      "feeText": "Rp0 (Tuition + HUF 43.700/bln + Dorm + Asuransi)",
+      "minAvgScore": 80.0,
+      "minIelts": 0.0,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 99,
+      "fitSummary": "Banyak jam praktik operasi jaringan komputer dan pengembangan IoT (relevan sensor/embedded). Aman bahkan tanpa sertifikat bahasa.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Daftar ganda (TPF + Kemdiktisaintek)",
+          "date": "~15 Jan 2027",
+          "steps": [
+            "Unggah 1 surat referensi, rapor, dan motivation letter"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Nominasi Dikti",
+          "date": "~akhir Feb 2027",
+          "steps": [
+            "Verifikasi administratif"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Wawancara & ujian daring",
+          "date": "~Mar sampai Mei 2027",
+          "steps": [
+            "Menilai motivasi, kemampuan bahasa Inggris lisan, dan bidang"
+          ]
+        },
+        {
+          "order": 4,
+          "title": "Pengumuman & keberangkatan",
+          "date": "~Jun sampai Sep 2027",
+          "steps": [
+            "Visa pelajar dan tiba sebelum 30 Sep 2027"
+          ]
+        }
+      ],
+      "notes": "Latih jawaban lisan motivasi + proyek IoT/CV dalam bahasa Inggris.",
+      "acceptanceRateText": "~25-30% (Kuota Sending Partner)",
+      "acceptanceRatePct": 27.0,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "Seleksi berkas & wawancara teknis ringan (~WIB)"
+    },
+    {
+      "id": "turkiye_burslari",
+      "name": "Turkiye Burslari (YTB)",
+      "program": "Bachelor Electrical Engineering / CS (Penempatan YTB)",
+      "country": "Turki",
+      "level": "S1",
+      "fieldTags": [
+        "EE",
+        "Control",
+        "CS",
+        "Robotics"
+      ],
+      "priorityRank": 4,
+      "fitRank": 7,
+      "status": "OPEN",
+      "openDateEpoch": 1799539200000,
+      "deadlineEpoch": 1803157140000,
+      "deadlineApprox": "10 Jan sampai 20 Feb 2027 (Jendela Terakhir)",
+      "portalUrl": "https://tbbs.turkiyeburslari.gov.tr/",
+      "infoUrl": "https://www.turkiyeburslari.gov.tr/en",
+      "guidelinePdfUrl": "",
+      "feeText": "Rp0 (Tuition + Stipend + Dorm + Asuransi + TOMER 1 th + Tiket PP)",
+      "minAvgScore": 70.0,
+      "minIelts": 0.0,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 21,
+      "fitSummary": "Jika mendapat kampus seperti METU, ITU, atau Bogazici, dasar teknik elektro dan kontrol sangat kuat. Ini jendela terakhir sebelum batas usia 21 tahun pada 2028.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Aplikasi daring TBBS",
+          "date": "10 Jan sampai 20 Feb 2027",
+          "steps": [
+            "Daftar segera saat buka 10 Jan 2027",
+            "Unggah transkrip, ijazah, motivation letter khusus Turki, referensi"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Evaluasi berkas YTB",
+          "date": "~Mar sampai Apr 2027",
+          "steps": [
+            "Seleksi administrasi"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Wawancara",
+          "date": "~Apr sampai Jun 2027",
+          "steps": [
+            "Siapkan jawaban substantif: kenapa Turki dibanding negara lain"
+          ]
+        },
+        {
+          "order": 4,
+          "title": "Pengumuman & prosedur visa",
+          "date": "~Agu 2027",
+          "steps": [
+            "Konfirmasi penerimaan, dokumen visa, tiket"
+          ]
+        },
+        {
+          "order": 5,
+          "title": "Berangkat & TOMER",
+          "date": "~Sep 2027",
+          "steps": [
+            "1 tahun bahasa Turki gratis sebelum S1 2028"
+          ]
+        }
+      ],
+      "notes": "Satu-satunya jendela Turkiye Burslari yang tersedia sebelum usia melebihi batas.",
+      "acceptanceRateText": "~3-5% (~150rb pelamar, ~4-5rb lolos)",
+      "acceptanceRatePct": 4.0,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "~Apr s.d. Jun 2027 (Wawancara KBRI Jakarta / Daring WIB)"
+    },
+    {
+      "id": "romania_gov",
+      "name": "Romania Government Scholarship",
+      "program": "Bachelor Electrical Engineering / CS",
+      "country": "Rumania",
+      "level": "S1",
+      "fieldTags": [
+        "EE",
+        "CS",
+        "Automation",
+        "Control"
+      ],
+      "priorityRank": 5,
+      "fitRank": 5,
+      "status": "UPCOMING",
+      "openDateEpoch": 1802736000000,
+      "deadlineEpoch": 1806526800000,
+      "deadlineApprox": "~16 Feb sampai 31 Mar 2027",
+      "portalUrl": "https://scholarships.studyinromania.gov.ro/",
+      "infoUrl": "https://scholarships.studyinromania.gov.ro/",
+      "guidelinePdfUrl": "",
+      "feeText": "Rp0 + biaya Apostille (Tuition + Stipend ~EUR 65 sampai 85/bln + Dorm + 1 th bahasa)",
+      "minAvgScore": 70.0,
+      "minIelts": 0.0,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 99,
+      "fitSummary": "Jika mendapat Politehnica Bucharest atau Timisoara, dasar teknik elektro dan otomasi kuat. Deadline paling longgar.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Aplikasi Study in Romania",
+          "date": "~16 Feb sampai 31 Mar 2027",
+          "steps": [
+            "Hanya lewat portal resmi (email/pos ditolak)",
+            "Unggah ijazah & transkrip BER-APOSTILLE + terjemahan resmi + akta lahir + paspor + CV"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Seleksi Kemlu & Kemdikbud Rumania",
+          "date": "~Apr sampai Jun 2027",
+          "steps": [
+            "Evaluasi berkas"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Pengumuman",
+          "date": "~15 Jul 2027",
+          "steps": [
+            "Notifikasi lewat email"
+          ]
+        },
+        {
+          "order": 4,
+          "title": "Berangkat",
+          "date": "~Okt 2027",
+          "steps": [
+            "1 tahun persiapan bahasa Rumania gratis"
+          ]
+        }
+      ],
+      "notes": "Apostille wajib menurut Konvensi Den Haag. Terjemahan tersumpah saja tidak cukup.",
+      "acceptanceRateText": "~12-18% (Kuota Kemlu Rumania)",
+      "acceptanceRatePct": 15.0,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "Seleksi berkas penuh (tanpa wawancara)"
+    },
+    {
+      "id": "mext_kosen",
+      "name": "MEXT 2028: KOSEN",
+      "program": "Information, Communication and Network Engineering (D3)",
+      "country": "Jepang",
+      "level": "S1",
+      "fieldTags": [
+        "Embedded",
+        "Network",
+        "Electronics",
+        "Sensors"
+      ],
+      "priorityRank": 6,
+      "fitRank": 6,
+      "status": "UPCOMING",
+      "openDateEpoch": 1808179200000,
+      "deadlineEpoch": 1809968340000,
+      "deadlineApprox": "~20 Apr sampai 10 Mei 2027",
+      "portalUrl": "https://daftar.beasiswamext.com/",
+      "infoUrl": "https://www.id.emb-japan.go.jp/itpr_id/sch_kosen.html",
+      "guidelinePdfUrl": "",
+      "feeText": "Rp0 (Tuition + JPY 117.000/bln + Tiket PP + Visa)",
+      "minAvgScore": 80.0,
+      "minIelts": 0.0,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 25,
+      "fitSummary": "Embedded, sensor, dan jaringan paling praktis. Tanpa batas nilai Fisika di rapor, namun ujian tulis mencakup 5 mapel termasuk Bahasa Jepang.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Registrasi daring & kirim berkas fisik",
+          "date": "~20 Apr sampai 10 Mei 2027",
+          "steps": [
+            "Daftar di daftar.beasiswamext.com",
+            "Kirim berkas fisik ke Kedubes Jepang Jl. M.H. Thamrin 24, Jakarta 10350",
+            "Tulis kode KOSEN 2028 dan nomor ujian di kanan atas amplop"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Seleksi dokumen",
+          "date": "~12 Jun 2027",
+          "steps": [
+            "Pengumuman nomor ujian lolos di situs Kedubes Jepang"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Ujian tulis (5 mapel)",
+          "date": "~Jun sampai Jul 2027",
+          "steps": [
+            "Japanese B, English B, Mathematics B, Physics, Chemistry"
+          ]
+        },
+        {
+          "order": 4,
+          "title": "Wawancara Kedubes",
+          "date": "~Jul sampai Agu 2027",
+          "steps": [
+            "Berlangsung di Kedubes Jepang"
+          ]
+        },
+        {
+          "order": 5,
+          "title": "Secondary screening & berangkat",
+          "date": "Feb 2028 / Apr 2028",
+          "steps": [
+            "Seleksi MEXT Tokyo, berangkat awal April 2028"
+          ]
+        }
+      ],
+      "notes": "Bisa lanjut S1 masuk tahun ke-3 setelah lulus KOSEN.",
+      "acceptanceRateText": "~8-12% (Kuota Kedubes Tokyo)",
+      "acceptanceRatePct": 10.0,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "~Jul s.d. Agu 2027 (Wawancara Kedubes Jepang, 09:00-16:00 WIB)"
+    },
+    {
+      "id": "gks_uic_ajou",
+      "name": "GKS-UIC: Ajou University",
+      "program": "School of AI and Computer Engineering",
+      "country": "Korea Selatan",
+      "level": "S1",
+      "fieldTags": [
+        "AI",
+        "CS",
+        "Computer Vision"
+      ],
+      "priorityRank": 7,
+      "fitRank": 4,
+      "status": "UPCOMING",
+      "openDateEpoch": 1821052800000,
+      "deadlineEpoch": 1826236800000,
+      "deadlineApprox": "~Sep sampai Nov 2027",
+      "portalUrl": "https://www.ajou.ac.kr/en/admission/scholarship.do",
+      "infoUrl": "https://www.studyinkorea.go.kr/",
+      "guidelinePdfUrl": "",
+      "feeText": "Rp0 (Tuition + KRW 900rb sampai 1,5jt/bln + Tiket + Settlement + Asuransi + 1 th Korea)",
+      "minAvgScore": 80.0,
+      "minIelts": 0.0,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 25,
+      "fitSummary": "Program khusus AI & Computer Engineering. Cocok untuk computer vision dan AI. Tidak boleh daftar ganda dengan GKS Embassy.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Aplikasi langsung ke Ajou",
+          "date": "~Sep sampai Nov 2027",
+          "steps": [
+            "Daftar lewat portal Ajou (bukan NIIED)",
+            "Jangan daftar bersamaan dengan GKS Embassy"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Seleksi universitas & NIIED",
+          "date": "~Nov sampai Des 2027",
+          "steps": [
+            "Tahap 1 Ajou, tahap 2 NIIED"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Final & masuk",
+          "date": "Jan / Mar 2028",
+          "steps": [
+            "1 tahun bahasa Korea + 4 tahun S1 (TOPIK 5+ langsung S1)"
+          ]
+        }
+      ],
+      "notes": "Siapkan portofolio GitHub proyek AI/CV & esai koheren sejak jauh hari. IELTS baru / TOPIK memberi poin bonus.",
+      "acceptanceRateText": "~10-15% (University Track)",
+      "acceptanceRatePct": 12.0,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "~Okt s.d. Nov 2027 (Wawancara Zoom, 08:00-15:00 WIB)"
+    },
+    {
+      "id": "gks_embassy",
+      "name": "GKS-U 2028: Embassy Track",
+      "program": "POSTECH / UNIST (Type A) + 1 Type B",
+      "country": "Korea Selatan",
+      "level": "S1",
+      "fieldTags": [
+        "EE",
+        "CS",
+        "Robotics",
+        "Control",
+        "AI"
+      ],
+      "priorityRank": 8,
+      "fitRank": 2,
+      "status": "UPCOMING",
+      "openDateEpoch": 1821052800000,
+      "deadlineEpoch": 1822402740000,
+      "deadlineApprox": "~15 sampai 30 Sep 2027",
+      "portalUrl": "https://www.studyinkorea.go.kr/",
+      "infoUrl": "https://www.studyinkorea.go.kr/ko/sub/gks/allnew_invite.do",
+      "guidelinePdfUrl": "",
+      "feeText": "Rp0 (Full tuition + Stipend + Tiket + 1 th Bahasa Korea)",
+      "minAvgScore": 80.0,
+      "minIelts": 0.0,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 25,
+      "fitSummary": "UNIST (100% kuliah bahasa Inggris, Leiden Korea #1) dan POSTECH sangat kuat di teknik elektro dan kontrol, paling dekat ke mekatronika & autonomi.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Aplikasi Embassy Track",
+          "date": "~15 sampai 30 Sep 2027",
+          "steps": [
+            "Daftar via studyinkorea.go.kr + kirim berkas ke Kedubes Korea",
+            "Pilih maks 3 univ (min 1 Type B; Type A: UNIST/POSTECH)"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Seleksi Kedubes (Tahap 1)",
+          "date": "~Okt 2027",
+          "steps": [
+            "Wawancara Kedubes"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Seleksi NIIED & Kampus",
+          "date": "~Nov sampai Des 2027",
+          "steps": [
+            "Tahap 2 NIIED + Tahap 3 Universitas"
+          ]
+        },
+        {
+          "order": 4,
+          "title": "Pengumuman & masuk",
+          "date": "Jan / Mar 2028",
+          "steps": [
+            "1 tahun bahasa Korea + 4 tahun S1"
+          ]
+        }
+      ],
+      "notes": "Klarifikasi syarat TOPIK 3 UNIST (saat daftar vs sebelum kuliah) & minta pedoman POSTECH.",
+      "acceptanceRateText": "~6-10% (Embassy Kuota Indonesia)",
+      "acceptanceRatePct": 8.0,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "~Nov 2027 (Wawancara Kedubes Korea, WIB)"
+    },
+    {
+      "id": "kaist_regular",
+      "name": "KAIST Undergraduate",
+      "program": "BSc EE / CS / Robotics (Full KAIST Scholarship)",
+      "country": "Korea Selatan",
+      "level": "S1",
+      "fieldTags": [
+        "Robotics",
+        "AI",
+        "Control",
+        "EE",
+        "Autonomy"
+      ],
+      "priorityRank": 9,
+      "fitRank": 1,
+      "status": "LOCKED_CONDITIONAL",
+      "openDateEpoch": 1794268800000,
+      "deadlineEpoch": 1799917200000,
+      "deadlineApprox": "Regular 2027: 14 Jan 2027 18:00 KST",
+      "portalUrl": "https://univapply.kaist.ac.kr/interapply/",
+      "infoUrl": "https://admission.kaist.ac.kr/intl-undergraduate",
+      "guidelinePdfUrl": "https://admission.kaist.ac.kr/intl-undergraduate",
+      "feeText": "Biaya daftar USD 80 (Bila diterima: Full Tuition + Stipend KRW 11,78jt/th otomatis)",
+      "minAvgScore": 85.0,
+      "minIelts": 6.5,
+      "minToeic": 720,
+      "requiresStandardizedTest": true,
+      "maxAge": 99,
+      "fitSummary": "Riset robotika & AI terkuat di Korea untuk Perception & Autonomy. Terbuka otomatis bila mengunggah bukti Standardized Test (SAT/UTBK) dan IELTS >= 6.5 atau TOEIC >= 720.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Penuhi Gate Tes Standar & Bahasa",
+          "date": "Sebelum 14 Jan 2027 / Siklus 2028",
+          "steps": [
+            "Unggah skor SAT/ACT/UTBK terverifikasi",
+            "Unggah IELTS >= 6.5 atau TOEIC >= 720"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Lengkapi & Submit Dokumen KAIST",
+          "date": "Regular / Early",
+          "steps": [
+            "Unduh Admissions Guide & Application Forms dari admission.kaist.ac.kr",
+            "Lengkapi Recommendation Letter, Essay, School Profile, dan Test Score",
+            "Submit via univapply.kaist.ac.kr/interapply/"
+          ]
+        }
+      ],
+      "notes": "Otomatis berubah status menjadi ELIGIBLE jika syarat IELTS >=6.5 / TOEIC >=720 dan Standardized Test terverifikasi di Vault.",
+      "acceptanceRateText": "~15-20% International Admission",
+      "acceptanceRatePct": 17.5,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "Evaluasi esai + SAT/A-Level; wawancara tentatif WIB"
+    },
+    {
+      "id": "asean_sg",
+      "name": "ASEAN Undergraduate Scholarship (NUS / NTU / SUTD)",
+      "program": "BEng Robotics / Computer Engineering / AI",
+      "country": "Singapura",
+      "level": "S1",
+      "fieldTags": [
+        "Robotics",
+        "AI",
+        "EE",
+        "Control",
+        "Computer Vision"
+      ],
+      "priorityRank": 10,
+      "fitRank": 2,
+      "status": "LOCKED_CONDITIONAL",
+      "openDateEpoch": 1796083200000,
+      "deadlineEpoch": 1805414400000,
+      "deadlineApprox": "~Feb sampai Mar 2027",
+      "portalUrl": "https://www.nus.edu.sg/oam/scholarships",
+      "infoUrl": "https://www.ntu.edu.sg/admissions/undergraduate/scholarships",
+      "guidelinePdfUrl": "",
+      "feeText": "Tuition penuh + S$5.800/th + Akomodasi + Komputer (Ikatan kerja 3 th Singapura)",
+      "minAvgScore": 85.0,
+      "minIelts": 6.5,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 99,
+      "fitSummary": "SUTD punya minor AI & Robotics, NTU/NUS sangat kuat di Perception & Autonomy. Terbuka otomatis bila mengunggah IELTS retake >= 6.5 (atau SAT >= 1250).",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Capai Gate Bahasa (IELTS >= 6.5)",
+          "date": "Sebelum Maret 2027",
+          "steps": [
+            "Ambil retake IELTS target >= 6.5 (Writing & Speaking 6.5) dan unggah ke Vault"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Aplikasi Admisi + Scholarship",
+          "date": "~Feb sampai Mar 2027",
+          "steps": [
+            "Submit berkas ke portal NUS/NTU/SUTD"
+          ]
+        }
+      ],
+      "notes": "Akan otomatis terbuka di aplikasi begitu sertifikat IELTS >= 6.5 diunggah dan terverifikasi.",
+      "acceptanceRateText": "~5-10% (Full Bond-Free ASEAN)",
+      "acceptanceRatePct": 7.5,
+      "targetTier": "REALISTIC",
+      "interviewWindowWib": "~Apr s.d. Mei 2027 (Shortlist Interview NUS/NTU/SUTD WIB)"
+    },
+    {
+      "id": "mit_eecs",
+      "name": "MIT (Massachusetts Institute of Technology)",
+      "program": "BSc Electrical Engineering & Computer Science (Course 6-2 / AI & Autonomy)",
+      "country": "Amerika Serikat",
+      "level": "S1",
+      "fieldTags": [
+        "CS",
+        "EE",
+        "Robotics",
+        "Autonomy",
+        "Vision"
+      ],
+      "priorityRank": 11,
+      "fitRank": 10,
+      "status": "OPEN",
+      "openDateEpoch": 1786752000000,
+      "deadlineEpoch": 1799125140000,
+      "deadlineApprox": "~5 Jan 2027, 23:59 EST",
+      "portalUrl": "https://apply.mitadmissions.org/",
+      "infoUrl": "https://mitadmissions.org/apply/",
+      "guidelinePdfUrl": "",
+      "feeText": "Need-Blind + Full Need-Based Aid (Rp0 jika pendapatan keluarga memenuhi)",
+      "minAvgScore": 92.0,
+      "minIelts": 7.5,
+      "minToeic": 0,
+      "requiresStandardizedTest": true,
+      "maxAge": 99,
+      "acceptanceRateText": "~4.5% (International ~1.5-2%)",
+      "acceptanceRatePct": 4.5,
+      "targetTier": "DREAM_REACH",
+      "interviewWindowWib": "~Jan s.d. Feb 2027 (Wawancara Alumni EC dijadwalkan dalam WIB)",
+      "fitSummary": "Puncak global di Robotics, Computer Vision, dan Autonomous Systems (CSAIL). Need-blind penuh meski berkas SAT/IELTS 7.5+ masih harus dikejar.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Regular Action Portal MIT",
+          "date": "~5 Jan 2027, 23:59 EST",
+          "steps": [
+            "Isi MyMIT Application + 5 esai singkat",
+            "Unggah SAT/ACT + IELTS >=7.5 atau TOEFL + transkrip"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Maker Portfolio & Interview EC",
+          "date": "~Jan s.d. Feb 2027",
+          "steps": [
+            "Unggah demo video & GitHub robotika/CV di Maker Portfolio",
+            "Ikuti wawancara alumni via Zoom (dikonversi ke WIB)"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Pi Day Decisions",
+          "date": "~14 Mar 2027, 18:28 EDT",
+          "steps": [
+            "Cek keputusan penerimaan & paket financial aid"
+          ]
+        }
+      ],
+      "notes": "Target impian (stretch): tetap dipantau otomatis untuk standar matematika, proyek maker, dan IELTS."
+    },
+    {
+      "id": "icl_eee_ai",
+      "name": "Imperial College London",
+      "program": "MEng Electronic & Information Engineering / Robotics & AI",
+      "country": "Inggris",
+      "level": "S1",
+      "fieldTags": [
+        "EE",
+        "Robotics",
+        "Control",
+        "AI",
+        "Vision"
+      ],
+      "priorityRank": 12,
+      "fitRank": 11,
+      "status": "OPEN",
+      "openDateEpoch": 1788220800000,
+      "deadlineEpoch": 1799949600000,
+      "deadlineApprox": "~14 Jan 2027, 18:00 GMT",
+      "portalUrl": "https://www.ucas.com/",
+      "infoUrl": "https://www.imperial.ac.uk/study/apply/undergraduate/",
+      "guidelinePdfUrl": "",
+      "feeText": "President's Undergraduate Scholarship / Tuition ~GBP 41.650 (perlu beasiswa eksternal)",
+      "minAvgScore": 90.0,
+      "minIelts": 7.0,
+      "minToeic": 0,
+      "requiresStandardizedTest": true,
+      "maxAge": 99,
+      "acceptanceRateText": "~11% (EEE ~12-14%)",
+      "acceptanceRatePct": 11.0,
+      "targetTier": "DREAM_REACH",
+      "interviewWindowWib": "~Nov 2026 s.d. Feb 2027 (Admissions Interview UK -> WIB)",
+      "fitSummary": "Salah satu lab robotika, kontrol otonom, dan computer vision terbaik di Eropa (Dyson Robotics Lab). Cocok jika mengombinasikan proyek keras + matematika kuat.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "UCAS Equal Consideration + ESAT",
+          "date": "~14 Jan 2027, 18:00 GMT",
+          "steps": [
+            "Submit Personal Statement fokus proyek perception/control",
+            "Sertai tes matematika/fisika (ESAT)"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Technical Admissions Interview",
+          "date": "~Jan s.d. Feb 2027",
+          "steps": [
+            "Oral math & reasoning langsung dengan dosen Imperial (jadwal WIB)"
+          ]
+        },
+        {
+          "order": 3,
+          "title": "Keputusan Offer & Scholarship",
+          "date": "~Mar 2027",
+          "steps": [
+            "Evaluasi conditional offer + aplikasi pendanaan BIM/LPDP/eksternal"
+          ]
+        }
+      ],
+      "notes": "Ditambahkan otomatis karena kesesuaian bidang Perception & Autonomy meskipun perlu IELTS 7.0+ dan tes ESAT."
+    },
+    {
+      "id": "tu_delft_cse",
+      "name": "TU Delft",
+      "program": "BSc Computer Science & Engineering / Aerospace Autonomous Track",
+      "country": "Belanda",
+      "level": "S1",
+      "fieldTags": [
+        "CS",
+        "Robotics",
+        "Autonomy",
+        "Systems",
+        "Embedded"
+      ],
+      "priorityRank": 13,
+      "fitRank": 12,
+      "status": "OPEN",
+      "openDateEpoch": 1790812800000,
+      "deadlineEpoch": 1800053940000,
+      "deadlineApprox": "~15 Jan 2027, 23:59 CET",
+      "portalUrl": "https://www.studielink.nl/",
+      "infoUrl": "https://www.tudelft.nl/en/education/programmes/bachelors/cse/bsc-computer-science-and-engineering",
+      "guidelinePdfUrl": "",
+      "feeText": "Tuition Non-EU ~EUR 16.500 (Justus & Louise van Effen / eksternal)",
+      "minAvgScore": 85.0,
+      "minIelts": 6.5,
+      "minToeic": 0,
+      "requiresStandardizedTest": false,
+      "maxAge": 99,
+      "acceptanceRateText": "~40-45% (Numerus Fixus Ranking)",
+      "acceptanceRatePct": 42.0,
+      "targetTier": "DREAM_REACH",
+      "interviewWindowWib": "Matching & Selection Exam ~Feb-Mar 2027 (Daring -> WIB)",
+      "fitSummary": "Pipeline langsung ke industri semikonduktor & autonomy Belanda (ASML, MAVLab Drone Autonomy). Terjangkau secara peluang tes seleksi numerus fixus.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "Studielink + Osiris Portal",
+          "date": "~15 Jan 2027, 23:59 CET",
+          "steps": [
+            "Daftar BSc CSE (English Track)",
+            "Unggah transkrip, paspor, dan bukti IELTS >=6.5"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Cognitive & Algorithmic Selection Exam",
+          "date": "~Feb s.d. Mar 2027",
+          "steps": [
+            "Tes logika, algoritma, matematika, dan teamwork"
+          ]
+        }
+      ],
+      "notes": "Target lanjutan strategis Eropa selain Hungaria."
+    },
+    {
+      "id": "eth_zurich_cs",
+      "name": "ETH Zurich",
+      "program": "BSc Computer Science / Robotics Systems Pathway",
+      "country": "Swiss",
+      "level": "S1",
+      "fieldTags": [
+        "CS",
+        "Robotics",
+        "Vision",
+        "Autonomy"
+      ],
+      "priorityRank": 14,
+      "fitRank": 13,
+      "status": "OPEN",
+      "openDateEpoch": 1793491200000,
+      "deadlineEpoch": 1809122340000,
+      "deadlineApprox": "~30 Apr 2027, 23:59 CEST",
+      "portalUrl": "https://www.ethz.ch/en/studies/bachelor/application.html",
+      "infoUrl": "https://ethz.ch/en/studies/bachelor.html",
+      "guidelinePdfUrl": "",
+      "feeText": "Tuition sangat rendah ~CHF 1.460/thn + hidup mandiri",
+      "minAvgScore": 90.0,
+      "minIelts": 7.0,
+      "minToeic": 0,
+      "requiresStandardizedTest": true,
+      "maxAge": 99,
+      "acceptanceRateText": "~27% (Ketat pada Ujian Masuk)",
+      "acceptanceRatePct": 27.0,
+      "targetTier": "DREAM_REACH",
+      "interviewWindowWib": "Entrance Exam Matematika/Fisika & Bahasa ~Jan-Agu 2027 (Zurich)",
+      "fitSummary": "Pusat robotika darat & drone otonom (ASL/RPG). Tuition rendah namun mensyaratkan C1 Jerman + ujian masuk komprehensif.",
+      "stages": [
+        {
+          "order": 1,
+          "title": "eApply ETH Portal",
+          "date": "~30 Apr 2027, 23:59 CEST",
+          "steps": [
+            "Siapkan sertifikat bahasa C1 Jerman + nilai MIPA top"
+          ]
+        },
+        {
+          "order": 2,
+          "title": "Comprehensive Entrance Exam",
+          "date": "~Agu 2027",
+          "steps": [
+            "Ujian Matematika, Biologi/Kimia/Fisika, CS"
+          ]
+        }
+      ],
+      "notes": "Target riset jangka panjang kelas dunia untuk autonomi & drone vision."
+    }
+  ],
+  "documents": [
+    {
+      "id": "doc_sworn",
+      "scholarshipId": null,
+      "title": "Ijazah & 3 Transkrip Terjemah Tersumpah",
+      "category": "LEGAL",
+      "status": "MISSING",
+      "dueDateEpoch": 1797267540000,
+      "notes": "Unggah scan PDF/foto terjemahan tersumpah ijazah & transkrip untuk verifikasi."
+    },
+    {
+      "id": "doc_ielts",
+      "scholarshipId": null,
+      "title": "Sertifikat Bahasa Inggris (IELTS / TOEIC / TOEFL)",
+      "category": "LANGUAGE",
+      "status": "MISSING",
+      "dueDateEpoch": 1806278400000,
+      "notes": "Unggah PDF/foto TRF IELTS 5.5 (atau skor retake terbaru). Aplikasi akan mendeteksi skor otomatis."
+    },
+    {
+      "id": "doc_apostille",
+      "scholarshipId": null,
+      "title": "Apostille Ijazah & Transkrip (ahu.go.id)",
+      "category": "LEGAL",
+      "status": "MISSING",
+      "dueDateEpoch": 1797267540000,
+      "notes": "PRIORITAS #1: Urus di Kemenkumham lewat ahu.go.id. Wajib untuk Romania, SH, dan GKS."
+    },
+    {
+      "id": "doc_passport",
+      "scholarshipId": null,
+      "title": "Paspor (masa berlaku >=18 bulan) + scan 3 hal pertama",
+      "category": "LEGAL",
+      "status": "MISSING",
+      "dueDateEpoch": 1797267540000,
+      "notes": "Unggah scan halaman identitas paspor yang masih berlaku minimal 18 bulan."
+    },
+    {
+      "id": "doc_ref_letters",
+      "scholarshipId": null,
+      "title": "2 Surat Referensi Bahasa Inggris (ttd guru/kepsek)",
+      "category": "REFERENCE",
+      "status": "MISSING",
+      "dueDateEpoch": 1797267540000,
+      "notes": "Miskolc wajib 2, Nyiregyhaza 1, GKS & KAIST butuh surat rekomendasi resmi."
+    },
+    {
+      "id": "doc_medical",
+      "scholarshipId": null,
+      "title": "Medical Certificate (Faskes Pemerintah)",
+      "category": "MEDICAL",
+      "status": "MISSING",
+      "dueDateEpoch": 1797267540000,
+      "notes": "Wajib untuk SH Miskolc, Romania, dan GKS."
+    },
+    {
+      "id": "doc_cv",
+      "scholarshipId": null,
+      "title": "CV Bahasa Inggris (1 halaman, fokus proyek & prestasi)",
+      "category": "CV",
+      "status": "MISSING",
+      "dueDateEpoch": 1798736340000,
+      "notes": "Masukkan proyek portofolio GitHub & prestasi teknis."
+    },
+    {
+      "id": "doc_mot_debrecen",
+      "scholarshipId": "sh_debrecen",
+      "title": "Motivation Letter: SH Debrecen (CS / AI & CV)",
+      "category": "ESSAY",
+      "status": "MISSING",
+      "dueDateEpoch": 1798736340000,
+      "notes": "Hubungkan proyek Perception/CV dengan mata kuliah Image Processing & ML di Debrecen."
+    },
+    {
+      "id": "doc_mot_nyiregyhaza",
+      "scholarshipId": "sh_nyiregyhaza",
+      "title": "Motivation Letter: SH Nyiregyhaza (IoT & CS Eng)",
+      "category": "ESSAY",
+      "status": "MISSING",
+      "dueDateEpoch": 1798736340000,
+      "notes": "Fokus praktik IoT, sensor, dan jaringan komputer."
+    },
+    {
+      "id": "doc_mot_miskolc",
+      "scholarshipId": "sh_miskolc",
+      "title": "Motivation Letter: SH Miskolc (CS Eng)",
+      "category": "ESSAY",
+      "status": "MISSING",
+      "dueDateEpoch": 1798736340000,
+      "notes": "Tulis versi khusus Miskolc, jangan salin tempel verbatim."
+    },
+    {
+      "id": "doc_mot_turkiye",
+      "scholarshipId": "turkiye_burslari",
+      "title": "Letter of Intent: Turkiye Burslari",
+      "category": "ESSAY",
+      "status": "MISSING",
+      "dueDateEpoch": 1800576000000,
+      "notes": "Alasan akademik memilih Turki + rencana kontribusi teknik."
+    },
+    {
+      "id": "doc_kaist_forms",
+      "scholarshipId": "kaist_regular",
+      "title": "KAIST Application Forms & Standardized Score",
+      "category": "FORM",
+      "status": "MISSING",
+      "dueDateEpoch": 1799917200000,
+      "notes": "Unggah formulir & skor SAT/UTBK jika mengejar jalur KAIST."
+    }
+  ],
+  "masteryNodes": [
+    {
+      "id": "math_b1_algebra",
+      "pillar": "MATH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 1,
+      "title": "Blok 1: Aljabar & Persamaan",
+      "description": "Polinomial, faktorisasi, pecahan aljabar, eksponen & akar, merasionalkan, linear & kuadrat, diskriminan, sistem 2-3 variabel, pertidaksamaan & interval.",
+      "targetProblems": 60,
+      "targetMinutes": 480,
+      "resources": [
+        {
+          "title": "Paul's Online Math Notes - Algebra",
+          "url": "https://tutorial.math.lamar.edu/Classes/Alg/Alg.aspx"
+        },
+        {
+          "title": "Khan Academy - Algebra 2",
+          "url": "https://www.khanacademy.org/math/algebra2"
+        }
+      ]
+    },
+    {
+      "id": "math_b2_functions",
+      "pillar": "MATH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 2,
+      "title": "Blok 2: Fungsi & Grafik",
+      "description": "Domain & range, komposisi & invers, kuadrat, nilai mutlak, rasional, transformasi grafik, logaritma & eksponensial. Target: 10 grafik dijelaskan lisan tanpa menggambar.",
+      "targetProblems": 40,
+      "targetMinutes": 420,
+      "resources": [
+        {
+          "title": "Khan Academy - Precalculus Functions",
+          "url": "https://www.khanacademy.org/math/precalculus"
+        },
+        {
+          "title": "Desmos Graphing Calculator",
+          "url": "https://www.desmos.com/calculator"
+        }
+      ]
+    },
+    {
+      "id": "math_b3_trig",
+      "pillar": "MATH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 3,
+      "title": "Blok 3: Trigonometri",
+      "description": "Lingkaran satuan, radian/derajat, identitas dasar, sudut rangkap, persamaan trigonometri, aturan sinus & kosinus, grafik sin/cos.",
+      "targetProblems": 40,
+      "targetMinutes": 360,
+      "resources": [
+        {
+          "title": "Khan Academy - Trigonometry",
+          "url": "https://www.khanacademy.org/math/trigonometry"
+        }
+      ]
+    },
+    {
+      "id": "math_b4_calculus",
+      "pillar": "MATH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 4,
+      "title": "Blok 4: Limit, Turunan & Integral",
+      "description": "Limit aljabar/tak hingga, kontinuitas, aturan rantai, garis singgung, optimasi max/min, related rates, integral tentu/tak tentu, luas daerah.",
+      "targetProblems": 50,
+      "targetMinutes": 600,
+      "resources": [
+        {
+          "title": "3Blue1Brown - Essence of Calculus",
+          "url": "https://www.youtube.com/playlist?list=PLZHQObOWTQDMsr9K-rj53DwVRMYO3t5Yr"
+        },
+        {
+          "title": "Paul's Online Math Notes - Calculus I",
+          "url": "https://tutorial.math.lamar.edu/Classes/CalcI/CalcI.aspx"
+        }
+      ]
+    },
+    {
+      "id": "math_b5_sequences",
+      "pillar": "MATH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 5,
+      "title": "Blok 5: Barisan & Deret",
+      "description": "Aritmetika & geometri, suku ke-n, jumlah n suku, deret tak hingga & syarat konvergensi.",
+      "targetProblems": 25,
+      "targetMinutes": 240,
+      "resources": [
+        {
+          "title": "Khan Academy - Series & Sequences",
+          "url": "https://www.khanacademy.org/math/precalculus/x9e81a4f98389efdf:series"
+        },
+        {
+          "title": "Paul's Online Math Notes - Sequences & Series",
+          "url": "https://tutorial.math.lamar.edu/Classes/CalcII/SequencesSeries.aspx"
+        }
+      ]
+    },
+    {
+      "id": "math_b6_combinatorics",
+      "pillar": "MATH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 6,
+      "title": "Blok 6: Kombinatorika & Peluang",
+      "description": "Aturan pencacahan, permutasi, kombinasi, peluang kejadian, peluang bersyarat, distribusi binomial dasar.",
+      "targetProblems": 30,
+      "targetMinutes": 300,
+      "resources": [
+        {
+          "title": "MIT OCW - Intro to Probability (Res. 6-012)",
+          "url": "https://ocw.mit.edu/courses/res-6-012-introduction-to-probability-spring-2018/"
+        }
+      ]
+    },
+    {
+      "id": "math_b7_matrices_vectors",
+      "pillar": "MATH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 7,
+      "title": "Blok 7: Matriks & Vektor (Jembatan CV/Control)",
+      "description": "Operasi matriks, determinan 2x2 & 3x3, invers, sistem linear dengan matriks, penjumlahan vektor, dot product, sudut antar vektor, panjang.",
+      "targetProblems": 30,
+      "targetMinutes": 360,
+      "resources": [
+        {
+          "title": "3Blue1Brown - Essence of Linear Algebra",
+          "url": "https://www.youtube.com/playlist?list=PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab"
+        }
+      ]
+    },
+    {
+      "id": "math_b8_logic",
+      "pillar": "MATH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 8,
+      "title": "Blok 8: Logika & Pembuktian",
+      "description": "Pernyataan, negasi, konjungsi, disjungsi, implikasi, kontraposisi, kuantor, pembuktian langsung & kontradiksi.",
+      "targetProblems": 20,
+      "targetMinutes": 240,
+      "resources": [
+        {
+          "title": "MIT 6.042J Mathematics for CS",
+          "url": "https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/"
+        }
+      ]
+    },
+    {
+      "id": "eng_oral_math",
+      "pillar": "ENGLISH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 9,
+      "title": "Oral Math Explanation (Target: 25 soal <5 dtk jeda)",
+      "description": "Rekam penjelasan langkah matematika dalam bahasa Inggris. Aplikasi mendeteksi otomatis jeda >5 detik dan kualitas suara.",
+      "targetProblems": 25,
+      "targetMinutes": 360,
+      "resources": []
+    },
+    {
+      "id": "eng_interview_academic",
+      "pillar": "ENGLISH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 10,
+      "title": "IELTS Speaking & Technical Interview (SH / Turkiye / GKS)",
+      "description": "Latihan bicara terstruktur IELTS Part 1-3 (PREP) dan wawancara teknis Perception & Autonomy dengan deteksi jeda, intonasi, dan anti-filler.",
+      "targetProblems": 25,
+      "targetMinutes": 360,
+      "resources": [
+        {
+          "title": "IELTS Liz Speaking & Academic Prep",
+          "url": "https://ieltsliz.com/"
+        }
+      ]
+    },
+    {
+      "id": "eng_academic_writing",
+      "pillar": "ENGLISH",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 11,
+      "title": "Academic Writing (IELTS Task 1/2 & Research Abstract)",
+      "description": "Latihan menulis esai akademik IELTS, deskripsi data teknis, dan abstrak riset dengan diagnosa 8 sub-skill (complex sentences, kohesi, hedging, register).",
+      "targetProblems": 20,
+      "targetMinutes": 360,
+      "resources": [
+        {
+          "title": "University of Manchester Academic Phrasebank",
+          "url": "https://www.phrasebank.manchester.ac.uk/"
+        },
+        {
+          "title": "Purdue OWL - Academic Writing Guide",
+          "url": "https://owl.purdue.edu/owl/general_writing/academic_writing/index.html"
+        }
+      ]
+    },
+    {
+      "id": "phys_mext_core",
+      "pillar": "PHYSICS",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 11,
+      "title": "Fisika Dasar & Mekanika (MEXT + Pondasi EE/Control)",
+      "description": "Kinematika, dinamika Newton, energi/momentum, rotasi, osilasi, listrik-magnet, gelombang, termodinamika dasar.",
+      "targetProblems": 50,
+      "targetMinutes": 600,
+      "resources": [
+        {
+          "title": "MIT 8.01 Classical Mechanics (OCW)",
+          "url": "https://ocw.mit.edu/courses/8-01sc-classical-mechanics-fall-2016/"
+        },
+        {
+          "title": "MEXT Past Exam Papers",
+          "url": "https://www.studyinjapan.go.jp/en/planning/scholarships/mext-scholarships/examination/"
+        }
+      ]
+    },
+    {
+      "id": "jp_mext_n5_n4",
+      "pillar": "JAPANESE",
+      "trackType": "SCHOLARSHIP",
+      "orderIndex": 12,
+      "title": "Japanese B (Opsional: Hanya jika MEXT KOSEN diambil)",
+      "description": "Hiragana, katakana, 300 kanji dasar, grammar N5 sampai N4, reading pendek.",
+      "targetProblems": 30,
+      "targetMinutes": 600,
+      "resources": [
+        {
+          "title": "Tae Kim's Guide to Japanese Grammar",
+          "url": "https://guidetojapanese.org/learn/"
+        }
+      ]
+    },
+    {
+      "id": "mastery_linalg_ode",
+      "pillar": "CONTROL_ROBOTICS",
+      "trackType": "EVERGREEN_MASTERY",
+      "orderIndex": 13,
+      "title": "Mastery 1: Linear Algebra & Differential Equations (MIT 18.06 / 18.03)",
+      "description": "Eigenvalues/eigenvectors, SVD, transformasi matriks 3D, ODE orde 1 & 2, Laplace transform untuk sistem kontrol & computer vision.",
+      "targetProblems": 40,
+      "targetMinutes": 1200,
+      "resources": [
+        {
+          "title": "MIT 18.06 Linear Algebra (Gilbert Strang)",
+          "url": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/"
+        },
+        {
+          "title": "MIT 18.03 Differential Equations",
+          "url": "https://ocw.mit.edu/courses/18-03sc-differential-equations-fall-2011/"
+        }
+      ]
+    },
+    {
+      "id": "mastery_embedded_cpp",
+      "pillar": "CONTROL_ROBOTICS",
+      "trackType": "EVERGREEN_MASTERY",
+      "orderIndex": 14,
+      "title": "Mastery 2: C/C++, Embedded Systems & Sensor Interfacing",
+      "description": "Modern C++, pointer/memory, I2C/SPI/UART, PWM motor control, pembacaan IMU (MPU6050/BNO085) & encoder dengan ESP32/STM32, dasar RTOS.",
+      "targetProblems": 15,
+      "targetMinutes": 1200,
+      "resources": [
+        {
+          "title": "LearnCpp.com (C++ Fundamentals)",
+          "url": "https://www.learncpp.com/"
+        },
+        {
+          "title": "ESP-IDF / STM32 Docs",
+          "url": "https://docs.espressif.com/projects/esp-idf/en/stable/"
+        }
+      ]
+    },
+    {
+      "id": "mastery_control_kalman",
+      "pillar": "CONTROL_ROBOTICS",
+      "trackType": "EVERGREEN_MASTERY",
+      "orderIndex": 15,
+      "title": "Mastery 3: Control Theory (PID, State-Space) & Kalman Filter",
+      "description": "PID tuning, stability/poles, state-space representation, LQR, Complementary Filter, Extended Kalman Filter (EKF) untuk estimasi orientasi & posisi.",
+      "targetProblems": 15,
+      "targetMinutes": 1200,
+      "resources": [
+        {
+          "title": "Brian Douglas - Control Systems Lectures",
+          "url": "https://www.youtube.com/@BrianBDouglas"
+        },
+        {
+          "title": "Kalman and Bayesian Filters in Python",
+          "url": "https://github.com/rlabbe/Kalman-and-Bayesian-Filters-in-Python"
+        }
+      ]
+    },
+    {
+      "id": "mastery_cv_opencv",
+      "pillar": "PERCEPTION_CV",
+      "trackType": "EVERGREEN_MASTERY",
+      "orderIndex": 16,
+      "title": "Mastery 4: Computer Vision & Image Processing (OpenCV / PyTorch)",
+      "description": "Camera calibration, pinhole model, filtering, edge/feature detection (ORB/SIFT), homography, optical flow, object detection & tracking real-time.",
+      "targetProblems": 15,
+      "targetMinutes": 1200,
+      "resources": [
+        {
+          "title": "OpenCV Official Tutorials",
+          "url": "https://docs.opencv.org/4.x/d9/df8/tutorial_root.html"
+        },
+        {
+          "title": "Cyrill Stachniss - Photogrammetry & Computer Vision",
+          "url": "https://www.ipb.uni-bonn.de/teaching/"
+        }
+      ]
+    },
+    {
+      "id": "mastery_ros2_autonomy",
+      "pillar": "PERCEPTION_CV",
+      "trackType": "EVERGREEN_MASTERY",
+      "orderIndex": 17,
+      "title": "Mastery 5: ROS2, SLAM & Autonomous Navigation",
+      "description": "ROS2 nodes/topics/TF2, Gazebo/Webots simulation, Visual Odometry, SLAM, path planning (A*/RRT*), integrasi drone/mobile robot autonomy.",
+      "targetProblems": 10,
+      "targetMinutes": 1500,
+      "resources": [
+        {
+          "title": "ROS2 Official Documentation",
+          "url": "https://docs.ros.org/"
+        },
+        {
+          "title": "Cyrill Stachniss - Mobile Sensing & Robotics",
+          "url": "https://www.youtube.com/@CyrillStachniss"
+        }
+      ]
+    }
+  ],
+  "portfolioProjects": [
+    {
+      "id": "proj_imu_kalman",
+      "title": "IMU + Encoder 1D/3D State Estimator (Kalman Filter)",
+      "domain": "CONTROL",
+      "status": "ACTIVE",
+      "repoUrl": "",
+      "essayHookNote": "Bukti konkret sensor fusion dengan demo grafik raw vs filtered.",
+      "milestones": [
+        {
+          "title": "Baca data raw accelerometer & gyroscope via I2C/serial atau dataset simulasi",
+          "done": false
+        },
+        {
+          "title": "Implementasi Complementary Filter & ukur drift",
+          "done": false
+        },
+        {
+          "title": "Implementasi 1D/2D Kalman Filter di Python/C++ + plot hasil",
+          "done": false
+        },
+        {
+          "title": "Tulis README arsitektur + rekam video demo 60 detik",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "proj_cv_tracking",
+      "title": "Real-Time Visual Target Tracking & Camera Calibration (OpenCV)",
+      "domain": "CV",
+      "status": "PLANNED",
+      "repoUrl": "",
+      "essayHookNote": "Relevan langsung dengan Image Processing di Debrecen & AI Ajou.",
+      "milestones": [
+        {
+          "title": "Kalibrasi kamera chessboard & ukur reprojection error",
+          "done": false
+        },
+        {
+          "title": "Deteksi & tracking objek (ORB/optical flow) dengan FPS counter",
+          "done": false
+        },
+        {
+          "title": "Estimasi posisi relatif target (dx, dy, jarak aproksimasi)",
+          "done": false
+        },
+        {
+          "title": "Publish repo GitHub rapi + dokumentasi metrik",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "proj_webots_autonomy",
+      "title": "Autonomous Obstacle Avoidance Robot (Webots / ROS2)",
+      "domain": "ROBOTICS_AUTONOMY",
+      "status": "PLANNED",
+      "repoUrl": "",
+      "essayHookNote": "Menghubungkan perception + control loop nyata sebagai portofolio teknik.",
+      "milestones": [
+        {
+          "title": "Setup robot differential drive dengan sensor jarak/kamera di Webots",
+          "done": false
+        },
+        {
+          "title": "Implementasi state machine + PID heading controller",
+          "done": false
+        },
+        {
+          "title": "Uji navigasi di arena berintangan & catat metrik keberhasilan",
+          "done": false
+        },
+        {
+          "title": "Write-up teknis untuk portofolio & wawancara",
+          "done": false
+        }
+      ]
+    }
+  ],
+  "schedules": [
+    {
+      "id": "sch_mon_m1",
+      "dayOfWeek": 1,
+      "startMinuteOfDay": 360,
+      "durationMinutes": 60,
+      "category": "MATH",
+      "linkedId": "math_b1_algebra",
+      "title": "Belajar Aljabar & Fungsi (Latihan Soal + Canvas)",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_mon_a1",
+      "dayOfWeek": 1,
+      "startMinuteOfDay": 930,
+      "durationMinutes": 90,
+      "category": "PROJECT",
+      "linkedId": "proj_imu_kalman",
+      "title": "Ngerjain Proyek IMU Kalman Filter & GitHub Commit",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_mon_e1",
+      "dayOfWeek": 1,
+      "startMinuteOfDay": 1140,
+      "durationMinutes": 45,
+      "category": "ENGLISH",
+      "linkedId": "eng_oral_math",
+      "title": "Belajar Oral Math & Artikulasi Inggris (Rekam WAV)",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_mon_e2",
+      "dayOfWeek": 1,
+      "startMinuteOfDay": 1215,
+      "durationMinutes": 45,
+      "category": "ADMIN",
+      "linkedId": "",
+      "title": "Ngerjain Vault Dokumen & Evaluasi Kelemahan",
+      "autoBlockApps": false,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_tue_m1",
+      "dayOfWeek": 2,
+      "startMinuteOfDay": 360,
+      "durationMinutes": 60,
+      "category": "MATH",
+      "linkedId": "math_b2_functions",
+      "title": "Belajar Fungsi, Grafik & Trigonometri",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_tue_a1",
+      "dayOfWeek": 2,
+      "startMinuteOfDay": 930,
+      "durationMinutes": 90,
+      "category": "PROJECT",
+      "linkedId": "proj_cv_tracking",
+      "title": "Ngerjain Computer Vision Visual Tracking",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_tue_e1",
+      "dayOfWeek": 2,
+      "startMinuteOfDay": 1140,
+      "durationMinutes": 60,
+      "category": "PHYSICS",
+      "linkedId": "phys_mext_core",
+      "title": "Belajar Fisika Mekanika & Dinamika Sistem",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_tue_e2",
+      "dayOfWeek": 2,
+      "startMinuteOfDay": 1215,
+      "durationMinutes": 30,
+      "category": "ENGLISH",
+      "linkedId": "eng_interview_academic",
+      "title": "Belajar Simulasi Interview Beasiswa (Rotasi)",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_wed_m1",
+      "dayOfWeek": 3,
+      "startMinuteOfDay": 360,
+      "durationMinutes": 60,
+      "category": "MATH",
+      "linkedId": "math_b4_calculus",
+      "title": "Belajar Limit, Turunan & Integral (+ Canvas)",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_wed_a1",
+      "dayOfWeek": 3,
+      "startMinuteOfDay": 930,
+      "durationMinutes": 90,
+      "category": "PROJECT",
+      "linkedId": "proj_imu_kalman",
+      "title": "Ngerjain Implementasi Kontrol & Plot Error",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_wed_e1",
+      "dayOfWeek": 3,
+      "startMinuteOfDay": 1140,
+      "durationMinutes": 45,
+      "category": "ADMIN",
+      "linkedId": "",
+      "title": "Ngerjain Apostille, Referensi & Checklist Vault",
+      "autoBlockApps": false,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_wed_e2",
+      "dayOfWeek": 3,
+      "startMinuteOfDay": 1215,
+      "durationMinutes": 45,
+      "category": "ENGLISH",
+      "linkedId": "eng_oral_math",
+      "title": "Belajar Oral Math Speed Drill (<45s/soal)",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_thu_m1",
+      "dayOfWeek": 4,
+      "startMinuteOfDay": 360,
+      "durationMinutes": 60,
+      "category": "MATH",
+      "linkedId": "math_b3_trig",
+      "title": "Belajar Trigonometri & Identitas Lingkaran Satuan",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_thu_a1",
+      "dayOfWeek": 4,
+      "startMinuteOfDay": 930,
+      "durationMinutes": 90,
+      "category": "PROJECT",
+      "linkedId": "proj_cv_tracking",
+      "title": "Ngerjain Dokumentasi README & Demo 60 Detik",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_thu_e1",
+      "dayOfWeek": 4,
+      "startMinuteOfDay": 1140,
+      "durationMinutes": 45,
+      "category": "ENGLISH",
+      "linkedId": "eng_interview_academic",
+      "title": "Belajar Wawancara Teknis & Kontrol Intonasi",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_thu_e2",
+      "dayOfWeek": 4,
+      "startMinuteOfDay": 1215,
+      "durationMinutes": 45,
+      "category": "MATH",
+      "linkedId": "math_b5_sequences",
+      "title": "Belajar Barisan, Deret & Pola Bilangan",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_fri_m1",
+      "dayOfWeek": 5,
+      "startMinuteOfDay": 360,
+      "durationMinutes": 60,
+      "category": "MATH",
+      "linkedId": "math_b7_matrices_vectors",
+      "title": "Belajar Matriks, Vektor & Determinan",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_fri_a1",
+      "dayOfWeek": 5,
+      "startMinuteOfDay": 930,
+      "durationMinutes": 90,
+      "category": "PHYSICS",
+      "linkedId": "phys_mext_core",
+      "title": "Belajar Fisika Elektromagnetik & Sensor",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_fri_e1",
+      "dayOfWeek": 5,
+      "startMinuteOfDay": 1140,
+      "durationMinutes": 45,
+      "category": "ENGLISH",
+      "linkedId": "eng_oral_math",
+      "title": "Belajar Evaluasi Rekaman Suara & Jeda >5d",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_fri_e2",
+      "dayOfWeek": 5,
+      "startMinuteOfDay": 1215,
+      "durationMinutes": 45,
+      "category": "ADMIN",
+      "linkedId": "",
+      "title": "Ngerjain Riset Kurikulum & Esai Motivasi",
+      "autoBlockApps": false,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_sat_m1",
+      "dayOfWeek": 6,
+      "startMinuteOfDay": 420,
+      "durationMinutes": 75,
+      "category": "MATH",
+      "linkedId": "math_b6_combinatorics",
+      "title": "Belajar Kombinatorika & Probabilitas (+ Canvas)",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_sat_a1",
+      "dayOfWeek": 6,
+      "startMinuteOfDay": 900,
+      "durationMinutes": 120,
+      "category": "PROJECT",
+      "linkedId": "proj_webots_autonomy",
+      "title": "Ngerjain Deep Work Portofolio + Push GitHub",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_sat_e1",
+      "dayOfWeek": 6,
+      "startMinuteOfDay": 1140,
+      "durationMinutes": 45,
+      "category": "ENGLISH",
+      "linkedId": "eng_interview_academic",
+      "title": "Belajar Simulasi Mock Interview Inggris",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_sun_m1",
+      "dayOfWeek": 7,
+      "startMinuteOfDay": 450,
+      "durationMinutes": 60,
+      "category": "MATH",
+      "linkedId": "math_b8_logic",
+      "title": "Belajar Logika Matematika & Evaluasi Kelemahan",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_sun_a1",
+      "dayOfWeek": 7,
+      "startMinuteOfDay": 930,
+      "durationMinutes": 60,
+      "category": "PROJECT",
+      "linkedId": "proj_imu_kalman",
+      "title": "Ngerjain Audit Kode & Roadmap Pekan Depan",
+      "autoBlockApps": true,
+      "reminderMinutesBefore": 10
+    },
+    {
+      "id": "sch_sun_e1",
+      "dayOfWeek": 7,
+      "startMinuteOfDay": 1140,
+      "durationMinutes": 45,
+      "category": "ADMIN",
+      "linkedId": "",
+      "title": "Ngerjain Weekly Recap, Backup & Cek Tenggat WIB",
+      "autoBlockApps": false,
+      "reminderMinutesBefore": 10
+    }
+  ]
+}

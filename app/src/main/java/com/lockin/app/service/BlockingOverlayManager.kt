@@ -1,0 +1,249 @@
+package com.lockin.app.service
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.CountDownTimer
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.lockin.app.MainActivity
+import com.lockin.app.domain.BlockDecisionReason
+import com.lockin.app.domain.StrictModeChallengeGenerator
+
+class BlockingOverlayManager(private val context: Context) {
+
+    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private var overlayView: View? = null
+    private var cooldownTimer: CountDownTimer? = null
+
+    fun show(
+        blockedPackage: String,
+        appLabel: String,
+        reason: BlockDecisionReason,
+        activeGoalTitle: String,
+        strictModeEnabled: Boolean,
+        onTemporaryUnlock: (String) -> Unit
+    ) {
+        if (!Settings.canDrawOverlays(context)) return
+        if (overlayView != null) return
+
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val root = ScrollView(context).apply {
+            setBackgroundColor(Color.parseColor("#F509090B"))
+            isFillViewport = true
+            isFocusableInTouchMode = true
+            setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    dismiss()
+                    val homeIntent = Intent(context, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    }
+                    context.startActivity(homeIntent)
+                    true
+                } else false
+            }
+        }
+
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(48), dp(24), dp(36))
+        }
+
+        val badge = TextView(context).apply {
+            text = when (reason) {
+                BlockDecisionReason.FOCUS_ACTIVE -> "LOCK-IN FOCUS SHIELD AKTIF"
+                BlockDecisionReason.SCHEDULE_ACTIVE -> "JADWAL BELAJAR / PROYEK AKTIF (WIB)"
+                BlockDecisionReason.QUOTA_EXCEEDED -> "KUOTA HARIAN HABIS"
+            }
+            setTextColor(Color.parseColor("#F7D488"))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+
+        val headline = TextView(context).apply {
+            text = "$appLabel diblokir sementara"
+            setTextColor(Color.parseColor("#F5F5F4"))
+            textSize = 24f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(8))
+        }
+
+        val sub = TextView(context).apply {
+            text = if (activeGoalTitle.isNotBlank()) {
+                "Sasaran aktif: $activeGoalTitle.\nYouTube & Chrome tetap terbuka untuk materi belajar; sosmed dikunci supaya lu tetap lock in."
+            } else {
+                "Tutup distraksi dan kembali ke jadwal target beasiswa & mastery Perception & Autonomy."
+            }
+            setTextColor(Color.parseColor("#9D9C98"))
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(24))
+        }
+
+        val returnBtn = Button(context).apply {
+            text = "Kembali ke Lock-In OS"
+            setTextColor(Color.parseColor("#140F05"))
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#DFA947"))
+                cornerRadius = dp(24).toFloat()
+            }
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            setOnClickListener {
+                dismiss()
+                val homeIntent = Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                context.startActivity(homeIntent)
+            }
+        }
+
+        val challengeContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(16), dp(20), dp(16), dp(16))
+        }
+
+        val unlockBtn = Button(context).apply {
+            text = if (strictModeEnabled) "Buka Darurat 5 Menit (Strict Challenge)" else "Buka 5 Menit"
+            setTextColor(Color.parseColor("#9D9C98"))
+            textSize = 13f
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(12), dp(14), dp(12), dp(12))
+        }
+
+        if (!strictModeEnabled) {
+            unlockBtn.setOnClickListener {
+                dismiss()
+                onTemporaryUnlock(blockedPackage)
+            }
+        } else {
+            val challenges = StrictModeChallengeGenerator.generate()
+            val cooldownText = TextView(context).apply {
+                setTextColor(Color.parseColor("#DFA947"))
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(12))
+            }
+            val inputs = mutableListOf<EditText>()
+            for (ch in challenges) {
+                val qLabel = TextView(context).apply {
+                    text = ch.prompt
+                    setTextColor(Color.parseColor("#F5F5F4"))
+                    textSize = 13f
+                    setPadding(0, dp(8), 0, dp(4))
+                }
+                val et = EditText(context).apply {
+                    hint = "Jawaban angka..."
+                    setHintTextColor(Color.parseColor("#64635F"))
+                    setTextColor(Color.WHITE)
+                    inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+                    setBackgroundColor(Color.parseColor("#1C1C20"))
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                inputs.add(et)
+                challengeContainer.addView(qLabel)
+                challengeContainer.addView(et)
+            }
+            val statusText = TextView(context).apply {
+                setTextColor(Color.parseColor("#C86D6D"))
+                textSize = 12f
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            val verifyBtn = Button(context).apply {
+                text = "Tunggu Cooldown..."
+                isEnabled = false
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#C86D6D"))
+                    cornerRadius = dp(18).toFloat()
+                }
+            }
+            challengeContainer.addView(cooldownText)
+            challengeContainer.addView(statusText)
+            challengeContainer.addView(verifyBtn)
+
+            unlockBtn.setOnClickListener {
+                unlockBtn.visibility = View.GONE
+                challengeContainer.visibility = View.VISIBLE
+                cooldownTimer?.cancel()
+                cooldownTimer = object : CountDownTimer(30_000L, 1_000L) {
+                    override fun onTick(millisUntilFinished: Long) {
+                        val sec = (millisUntilFinished / 1000L) + 1
+                        cooldownText.text = "Cooldown anti-impulsif: ${sec}s"
+                        verifyBtn.isEnabled = false
+                        verifyBtn.text = "Tunggu ${sec}s..."
+                    }
+
+                    override fun onFinish() {
+                        cooldownText.text = "Cooldown selesai. Selesaikan 2 soal di atas."
+                        verifyBtn.isEnabled = true
+                        verifyBtn.text = "Verifikasi & Buka 5 Menit"
+                    }
+                }.start()
+
+                verifyBtn.setOnClickListener {
+                    val answers = inputs.map { it.text.toString() }
+                    if (StrictModeChallengeGenerator.verify(challenges, answers)) {
+                        dismiss()
+                        onTemporaryUnlock(blockedPackage)
+                    } else {
+                        statusText.text = "Jawaban salah. Fokus ke target dulu, atau hitung ulang."
+                    }
+                }
+            }
+        }
+
+        container.addView(badge)
+        container.addView(headline)
+        container.addView(sub)
+        container.addView(returnBtn)
+        container.addView(unlockBtn)
+        container.addView(challengeContainer)
+        root.addView(container)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            @Suppress("DEPRECATION")
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+
+        runCatching {
+            windowManager.addView(root, params)
+            overlayView = root
+        }
+    }
+
+    fun dismiss() {
+        cooldownTimer?.cancel()
+        cooldownTimer = null
+        overlayView?.let { view ->
+            runCatching { windowManager.removeView(view) }
+        }
+        overlayView = null
+    }
+}

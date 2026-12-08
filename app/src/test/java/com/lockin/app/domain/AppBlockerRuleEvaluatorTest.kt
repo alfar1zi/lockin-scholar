@@ -1,0 +1,73 @@
+package com.lockin.app.domain
+
+import com.lockin.app.data.local.BlockedAppRuleEntity
+import com.lockin.app.data.local.StudyScheduleBlockEntity
+import com.lockin.app.data.preferences.LockInSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class AppBlockerRuleEvaluatorTest {
+
+    private val igPkg = "com.instagram.android"
+    private val ytPkg = "com.google.android.youtube"
+    private val chromePkg = "com.android.chrome"
+
+    private val rules = mapOf(
+        igPkg to BlockedAppRuleEntity(igPkg, "Instagram", "SOCIAL", isBlocked = true, dailyLimitMinutes = 15, isWhitelistedLocked = false),
+        ytPkg to BlockedAppRuleEntity(ytPkg, "YouTube", "VIDEO", isBlocked = true, dailyLimitMinutes = 5, isWhitelistedLocked = true),
+        chromePkg to BlockedAppRuleEntity(chromePkg, "Chrome", "OTHER", isBlocked = true, dailyLimitMinutes = 5, isWhitelistedLocked = true)
+    )
+
+    private val monday830 = ZonedDateTime.of(2026, 12, 7, 8, 30, 0, 0, ZoneId.of("Asia/Jakarta"))
+
+    @Test
+    fun neverBlocksYoutubeOrChromeEvenDuringFocus() {
+        val settings = LockInSettings(focusTimerRunning = true, focusShieldManualOn = true)
+        assertFalse(AppBlockerRuleEvaluator.evaluate(ytPkg, settings, rules, emptyList(), monday830).shouldBlock)
+        assertFalse(AppBlockerRuleEvaluator.evaluate(chromePkg, settings, rules, emptyList(), monday830).shouldBlock)
+    }
+
+    @Test
+    fun blocksSocialDuringActiveFocusTimer() {
+        val settings = LockInSettings(focusTimerRunning = true)
+        val res = AppBlockerRuleEvaluator.evaluate(igPkg, settings, rules, emptyList(), monday830)
+        assertTrue(res.shouldBlock)
+        assertEquals(BlockDecisionReason.FOCUS_ACTIVE, res.reason)
+    }
+
+    @Test
+    fun blocksSocialDuringScheduledStudyBlock() {
+        val settings = LockInSettings(blockDuringSchedule = true, enforceDailyQuota = false)
+        val schedules = listOf(
+            StudyScheduleBlockEntity(
+                id = "s1",
+                dayOfWeek = 1, // Monday
+                startMinuteOfDay = 480, // 08:00
+                durationMinutes = 90,   // until 09:30
+                category = "MATH",
+                linkedId = "math_b1_algebra",
+                title = "Matematika Debrecen",
+                autoBlockApps = true,
+                isEnabled = true
+            )
+        )
+        val res = AppBlockerRuleEvaluator.evaluate(igPkg, settings, rules, schedules, monday830)
+        assertTrue(res.shouldBlock)
+        assertEquals(BlockDecisionReason.SCHEDULE_ACTIVE, res.reason)
+    }
+
+    @Test
+    fun blocksSocialWhenDailyQuotaExceeded() {
+        val settings = LockInSettings(blockDuringSchedule = false, enforceDailyQuota = true)
+        val res = AppBlockerRuleEvaluator.evaluate(
+            igPkg, settings, rules, emptyList(), monday830,
+            todayUsageMinutesByPackage = mapOf(igPkg to 16)
+        )
+        assertTrue(res.shouldBlock)
+        assertEquals(BlockDecisionReason.QUOTA_EXCEEDED, res.reason)
+    }
+}
