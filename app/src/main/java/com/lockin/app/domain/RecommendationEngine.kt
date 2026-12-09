@@ -23,8 +23,20 @@ object RecommendationEngine {
         masteryNodes: List<MasteryNodeEntity>,
         projects: List<PortfolioProjectEntity>,
         mextEnabled: Boolean,
-        adaptivePlan: AdaptiveLearningPlan? = null
+        adaptivePlan: AdaptiveLearningPlan? = null,
+        diagnosticCompleted: Boolean = true
     ): NextActionRecommendation {
+        if (!diagnosticCompleted) {
+            return NextActionRecommendation(
+                title = "Tes Pemetaan Awal (6 Menit)",
+                subtitle = "Ukur titik mulai Aljabar, Kalkulus, Fisika, Logika, Writing & Speaking agar jadwalmu akurat.",
+                category = "DIAGNOSTIC",
+                linkedId = "diagnostic_placement",
+                suggestedMinutes = 6,
+                urgencyTag = "LANGKAH 1 · PEMETAAN AWAL"
+            )
+        }
+
         val nearestOpen = scholarships
             .filter { it.status == "OPEN" && it.deadlineEpoch > nowEpoch }
             .minByOrNull { it.deadlineEpoch }

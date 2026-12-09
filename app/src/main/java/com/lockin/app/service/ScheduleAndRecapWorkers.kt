@@ -121,6 +121,9 @@ object ScheduleAlarmScheduler {
 
         val feedCheck = PeriodicWorkRequestBuilder<ScholarshipAutoDiscoveryWorker>(24, TimeUnit.HOURS).build()
         wm.enqueueUniquePeriodicWork("auto_scholarship_discovery", ExistingPeriodicWorkPolicy.KEEP, feedCheck)
+
+        val nightlyPlan = PeriodicWorkRequestBuilder<NightlySchedulePlannerWorker>(4, TimeUnit.HOURS).build()
+        wm.enqueueUniquePeriodicWork("nightly_schedule_planner", ExistingPeriodicWorkPolicy.KEEP, nightlyPlan)
     }
 }
 
@@ -291,6 +294,44 @@ class WeeklyRecapWorker(
             .setAutoCancel(true)
             .build()
         nm.notify(3002, n)
+        return Result.success()
+    }
+}
+
+/**
+ * Reminds the user in the evening (19:00-23:00 WIB) to assign clock times for tomorrow's
+ * system-recommended study durations around classes or daily activities.
+ */
+class NightlySchedulePlannerWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params), KoinComponent {
+    private val prefs: com.lockin.app.data.preferences.LockInPreferences by inject()
+
+    override suspend fun doWork(): Result {
+        val nowWib = ZonedDateTime.now(WibTimeConverter.WIB_ZONE)
+        if (nowWib.hour !in 19..22) return Result.success()
+        val tomorrowIso = nowWib.toLocalDate().plusDays(1).toString()
+        val settings = prefs.getCurrentSettings()
+        if (settings.lastPlannedDateWib == tomorrowIso) return Result.success()
+
+        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = PendingIntent.getActivity(
+            applicationContext, 3008,
+            Intent(applicationContext, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(applicationContext, LockInApp.CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_stat_lockin)
+            .setLargeIcon(BitmapFactory.decodeResource(applicationContext.resources, R.drawable.logo_lockin))
+            .setColor(0xFF4A6B5D.toInt())
+            .setContentTitle("Atur Jam Belajar Besok")
+            .setContentText("Materi & durasi belajar besok sudah siap. Pilih jam yang cocok di sela kuliah atau kegiatanmu.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openIntent)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(3008, n)
         return Result.success()
     }
 }

@@ -43,7 +43,7 @@ class BlockingOverlayManager(private val context: Context) {
         fun dp(v: Int): Int = (v * density).toInt()
 
         val root = ScrollView(context).apply {
-            setBackgroundColor(Color.parseColor("#F509090B"))
+            setBackgroundColor(Color.parseColor("#FAF4F5F0"))
             isFillViewport = true
             isFocusableInTouchMode = true
             setOnKeyListener { _, keyCode, event ->
@@ -67,10 +67,10 @@ class BlockingOverlayManager(private val context: Context) {
         val badge = TextView(context).apply {
             text = when (reason) {
                 BlockDecisionReason.FOCUS_ACTIVE -> "LOCK-IN FOCUS SHIELD AKTIF"
-                BlockDecisionReason.SCHEDULE_ACTIVE -> "JADWAL BELAJAR / PROYEK AKTIF (WIB)"
+                BlockDecisionReason.SCHEDULE_ACTIVE -> "JADWAL BELAJAR AKTIF (WIB)"
                 BlockDecisionReason.QUOTA_EXCEEDED -> "KUOTA HARIAN HABIS"
             }
-            setTextColor(Color.parseColor("#F7D488"))
+            setTextColor(Color.parseColor("#4A6B5D"))
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -78,7 +78,7 @@ class BlockingOverlayManager(private val context: Context) {
 
         val headline = TextView(context).apply {
             text = "$appLabel diblokir sementara"
-            setTextColor(Color.parseColor("#F5F5F4"))
+            setTextColor(Color.parseColor("#1F2620"))
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -87,11 +87,11 @@ class BlockingOverlayManager(private val context: Context) {
 
         val sub = TextView(context).apply {
             text = if (activeGoalTitle.isNotBlank()) {
-                "Sasaran aktif: $activeGoalTitle.\nYouTube & Chrome tetap terbuka untuk materi belajar; sosmed dikunci supaya lu tetap lock in."
+                "Sasaran aktif: $activeGoalTitle.\nWhatsApp, Gemini, ChatGPT, Chrome & YouTube tetap bisa dibuka; sosmed dikunci agar tetap fokus."
             } else {
-                "Tutup distraksi dan kembali ke jadwal target beasiswa & mastery Perception & Autonomy."
+                "WhatsApp, Gemini, ChatGPT, Chrome & YouTube tetap terbuka untuk belajar; sosmed dikunci saat Focus Shield aktif."
             }
-            setTextColor(Color.parseColor("#9D9C98"))
+            setTextColor(Color.parseColor("#5D695F"))
             textSize = 14f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(24))
@@ -99,14 +99,14 @@ class BlockingOverlayManager(private val context: Context) {
 
         val returnBtn = Button(context).apply {
             text = "Kembali ke Lock-In OS"
-            setTextColor(Color.parseColor("#140F05"))
+            setTextColor(Color.parseColor("#FAFBF8"))
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#DFA947"))
-                cornerRadius = dp(24).toFloat()
+                setColor(Color.parseColor("#4A6B5D"))
+                cornerRadius = dp(18).toFloat()
             }
-            setPadding(dp(20), dp(14), dp(20), dp(14))
+            setPadding(dp(22), dp(14), dp(22), dp(14))
             setOnClickListener {
                 dismiss()
                 val homeIntent = Intent(context, MainActivity::class.java).apply {
@@ -124,7 +124,7 @@ class BlockingOverlayManager(private val context: Context) {
 
         val unlockBtn = Button(context).apply {
             text = if (strictModeEnabled) "Buka Darurat 5 Menit (Strict Challenge)" else "Buka 5 Menit"
-            setTextColor(Color.parseColor("#9D9C98"))
+            setTextColor(Color.parseColor("#5D695F"))
             textSize = 13f
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(dp(12), dp(14), dp(12), dp(12))
@@ -138,7 +138,7 @@ class BlockingOverlayManager(private val context: Context) {
         } else {
             val challenges = StrictModeChallengeGenerator.generate()
             val cooldownText = TextView(context).apply {
-                setTextColor(Color.parseColor("#DFA947"))
+                setTextColor(Color.parseColor("#7D6652"))
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setPadding(0, 0, 0, dp(12))
@@ -147,16 +147,20 @@ class BlockingOverlayManager(private val context: Context) {
             for (ch in challenges) {
                 val qLabel = TextView(context).apply {
                     text = ch.prompt
-                    setTextColor(Color.parseColor("#F5F5F4"))
+                    setTextColor(Color.parseColor("#1F2620"))
                     textSize = 13f
                     setPadding(0, dp(8), 0, dp(4))
                 }
                 val et = EditText(context).apply {
                     hint = "Jawaban angka..."
-                    setHintTextColor(Color.parseColor("#64635F"))
-                    setTextColor(Color.WHITE)
+                    setHintTextColor(Color.parseColor("#8C978E"))
+                    setTextColor(Color.parseColor("#1F2620"))
                     inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
-                    setBackgroundColor(Color.parseColor("#1C1C20"))
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#FAFBF8"))
+                        setStroke(dp(1), Color.parseColor("#DCE0D5"))
+                        cornerRadius = dp(12).toFloat()
+                    }
                     setPadding(dp(12), dp(10), dp(12), dp(10))
                 }
                 inputs.add(et)
@@ -164,7 +168,7 @@ class BlockingOverlayManager(private val context: Context) {
                 challengeContainer.addView(et)
             }
             val statusText = TextView(context).apply {
-                setTextColor(Color.parseColor("#C86D6D"))
+                setTextColor(Color.parseColor("#A8544E"))
                 textSize = 12f
                 setPadding(0, dp(8), 0, dp(8))
             }
@@ -173,8 +177,8 @@ class BlockingOverlayManager(private val context: Context) {
                 isEnabled = false
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#C86D6D"))
-                    cornerRadius = dp(18).toFloat()
+                    setColor(Color.parseColor("#A8544E"))
+                    cornerRadius = dp(16).toFloat()
                 }
             }
             challengeContainer.addView(cooldownText)

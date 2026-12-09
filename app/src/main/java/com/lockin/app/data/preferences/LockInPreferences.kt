@@ -45,7 +45,8 @@ data class LockInSettings(
     val lastBackupEpoch: Long = 0L,
     val lastBackupNote: String = "",
     val darkModeEnabled: Boolean = false,
-    val diagnosticCompleted: Boolean = false
+    val diagnosticCompleted: Boolean = false,
+    val lastPlannedDateWib: String = ""
 )
 
 class LockInPreferences(private val context: Context) {
@@ -78,6 +79,7 @@ class LockInPreferences(private val context: Context) {
         val LAST_BACKUP_NOTE = stringPreferencesKey("last_backup_note")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
         val DIAGNOSTIC_COMPLETED = booleanPreferencesKey("diagnostic_completed")
+        val LAST_PLANNED_DATE_WIB = stringPreferencesKey("last_planned_date_wib")
     }
 
     val settingsFlow: Flow<LockInSettings> = context.lockInDataStore.data.map { prefs ->
@@ -109,7 +111,8 @@ class LockInPreferences(private val context: Context) {
             lastBackupEpoch = prefs[Keys.LAST_BACKUP_EPOCH] ?: 0L,
             lastBackupNote = prefs[Keys.LAST_BACKUP_NOTE] ?: "",
             darkModeEnabled = prefs[Keys.DARK_MODE] ?: false,
-            diagnosticCompleted = prefs[Keys.DIAGNOSTIC_COMPLETED] ?: false
+            diagnosticCompleted = prefs[Keys.DIAGNOSTIC_COMPLETED] ?: false,
+            lastPlannedDateWib = prefs[Keys.LAST_PLANNED_DATE_WIB] ?: ""
         )
     }
 
@@ -159,6 +162,10 @@ class LockInPreferences(private val context: Context) {
 
     suspend fun setDiagnosticCompleted(done: Boolean) {
         context.lockInDataStore.edit { it[Keys.DIAGNOSTIC_COMPLETED] = done }
+    }
+
+    suspend fun setLastPlannedDateWib(dateIso: String) {
+        context.lockInDataStore.edit { it[Keys.LAST_PLANNED_DATE_WIB] = dateIso.trim() }
     }
 
     suspend fun saveGitHubSync(
@@ -233,6 +240,7 @@ class LockInPreferences(private val context: Context) {
             it[Keys.LAST_BACKUP_NOTE] = snapshot.lastBackupNote
             it[Keys.DARK_MODE] = snapshot.darkModeEnabled
             it[Keys.DIAGNOSTIC_COMPLETED] = snapshot.diagnosticCompleted
+            it[Keys.LAST_PLANNED_DATE_WIB] = snapshot.lastPlannedDateWib
         }
     }
 }

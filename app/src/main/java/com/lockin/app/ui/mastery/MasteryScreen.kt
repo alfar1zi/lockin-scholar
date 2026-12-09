@@ -88,7 +88,6 @@ fun MasteryScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(LockInColors.Bg)
             .padding(horizontal = 20.dp),
         contentPadding = PaddingValues(bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)

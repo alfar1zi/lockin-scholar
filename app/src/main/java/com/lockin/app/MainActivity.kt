@@ -143,7 +143,11 @@ private fun LockInRoot(vm: MainViewModel = koinViewModel()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LockInColors.Bg)
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFF7F8F3), Color(0xFFF1F4EC), Color(0xFFE9EDE4))
+                )
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
@@ -187,10 +191,10 @@ private fun LockInRoot(vm: MainViewModel = koinViewModel()) {
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.22f to LockInColors.Bg.copy(alpha = 0.65f),
-                        0.50f to LockInColors.Bg.copy(alpha = 0.96f),
-                        0.72f to LockInColors.Bg,
-                        1.0f to LockInColors.Bg
+                        0.22f to Color(0xFFE9EDE4).copy(alpha = 0.65f),
+                        0.50f to Color(0xFFE9EDE4).copy(alpha = 0.96f),
+                        0.72f to Color(0xFFE9EDE4),
+                        1.0f to Color(0xFFE9EDE4)
                     )
                 )
                 .padding(top = 24.dp)

@@ -174,7 +174,6 @@ fun ScholarshipsScreen(state: MainUiState, vm: MainViewModel) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(LockInColors.Bg)
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {

@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -126,7 +127,7 @@ fun BlockerSettingsScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text("App Blocker", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
-                    Text("YouTube & Chrome tetap aktif", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi)
+                    Text("WhatsApp, Gemini, ChatGPT, Chrome & YouTube bebas", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi)
                 }
                 LiquidGlassButton(onClick = { vm.triggerPushReminderTest() }, compact = true) {
                     Text("Tes Notif", style = MaterialTheme.typography.labelSmall, color = LockInColors.Ink)
@@ -142,8 +143,26 @@ fun BlockerSettingsScreen(
                     PermissionRow("1. Usage Access (Kuota harian)", state.permissions.usageAccess) {
                         context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
-                    PermissionRow("2. Accessibility Service (Blokir real-time)", state.permissions.accessibility) {
+                    PermissionRow("2. Accessibility Service (Wajib untuk blokir)", state.permissions.accessibility) {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    if (!state.permissions.accessibility) {
+                        Text(
+                            text = "Catatan Android 13-15: jika tombol Aksesibilitas terkunci (Setelan Terbatas), buka Info Aplikasi Lock-In OS -> ketuk titik 3 kanan atas -> Izinkan setelan terbatas.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LockInColors.Muted
+                        )
+                        LiquidGlassButton(
+                            onClick = {
+                                val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(appInfo) }
+                            },
+                            compact = true,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Buka Info Aplikasi (Izinkan Setelan Terbatas)", color = LockInColors.Ink, fontWeight = FontWeight.Medium)
+                        }
                     }
                     PermissionRow("3. Display Over Other Apps", state.permissions.overlay) {
                         val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
@@ -175,28 +194,16 @@ fun BlockerSettingsScreen(
             }
         }
 
-        // Whitelist Banner with Real YouTube & Chrome Brand Logos (Simple Icons)
+        // Whitelist Banner listing all 5 permanently allowed apps
         item {
             BentoTile(accentGlow = LockInColors.Accent) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Whitelist Permanen Aktif", style = MaterialTheme.typography.titleMedium, color = LockInColors.AccentHi)
-                        Text("YouTube & Chrome tidak pernah diblokir.", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier.size(34.dp).clip(CircleShape).background(LockInColors.SurfaceAlt),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(painter = painterResource(R.drawable.ic_brand_youtube), contentDescription = "YouTube", modifier = Modifier.size(18.dp))
-                        }
-                        Box(
-                            modifier = Modifier.size(34.dp).clip(CircleShape).background(LockInColors.SurfaceAlt),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(painter = painterResource(R.drawable.ic_brand_chrome), contentDescription = "Chrome", modifier = Modifier.size(18.dp))
-                        }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Whitelist Permanen Aktif", style = MaterialTheme.typography.titleMedium, color = LockInColors.AccentHi)
+                    Text(
+                        "WhatsApp, Gemini, ChatGPT, Chrome, dan YouTube tidak pernah diblokir saat Focus Shield aktif.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LockInColors.Muted
+                    )
                 }
             }
         }
@@ -232,7 +239,8 @@ fun BlockerSettingsScreen(
                             }
                             Switch(
                                 checked = isBlocked,
-                                onCheckedChange = { vm.toggleBlockedApp(pkg, lbl, isBlocked, rule?.dailyLimitMinutes ?: 15) }
+                                onCheckedChange = { vm.toggleBlockedApp(pkg, lbl, isBlocked, rule?.dailyLimitMinutes ?: 15) },
+                                colors = warmSageSwitchColors()
                             )
                         }
                     }
@@ -284,7 +292,8 @@ fun BlockerSettingsScreen(
                         } else {
                             Switch(
                                 checked = isBlocked,
-                                onCheckedChange = { vm.toggleBlockedApp(app.packageName, app.label, isBlocked, quota) }
+                                onCheckedChange = { vm.toggleBlockedApp(app.packageName, app.label, isBlocked, quota) },
+                                colors = warmSageSwitchColors()
                             )
                         }
                     }
@@ -325,9 +334,18 @@ private fun PermissionRow(label: String, granted: Boolean, onGrant: () -> Unit) 
 }
 
 @Composable
+private fun warmSageSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = LockInColors.SurfacePure,
+    checkedTrackColor = LockInColors.Accent,
+    uncheckedThumbColor = LockInColors.SurfacePure,
+    uncheckedTrackColor = LockInColors.SurfaceAlt,
+    uncheckedBorderColor = LockInColors.Border
+)
+
+@Composable
 private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, colors = warmSageSwitchColors())
     }
 }

@@ -70,4 +70,34 @@ class AppBlockerRuleEvaluatorTest {
         assertTrue(res.shouldBlock)
         assertEquals(BlockDecisionReason.QUOTA_EXCEEDED, res.reason)
     }
+
+    @Test
+    fun permanentlyAllowsWhatsappGeminiChatGptChromeYoutubeAndBlocksUnseededSocials() {
+        val settings = LockInSettings(focusTimerRunning = true, focusShieldManualOn = true)
+        val allowed = listOf(
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "com.google.android.apps.bard",
+            "com.openai.chatgpt",
+            "com.android.chrome",
+            "com.google.android.youtube"
+        )
+        for (pkg in allowed) {
+            assertFalse("Whitelisted $pkg must NEVER be blocked", AppBlockerRuleEvaluator.evaluate(pkg, settings, emptyMap(), emptyList(), monday830).shouldBlock)
+        }
+        val socials = listOf(
+            "com.instagram.android",
+            "com.instagram.lite",
+            "com.zhiliaoapp.musically",
+            "com.zhiliaoapp.musically.go",
+            "com.twitter.android",
+            "com.facebook.katana",
+            "com.instagram.barcelona"
+        )
+        for (pkg in socials) {
+            val res = AppBlockerRuleEvaluator.evaluate(pkg, settings, emptyMap(), emptyList(), monday830)
+            assertTrue("Social package $pkg must be blocked when Shield is ON even if unseeded", res.shouldBlock)
+            assertEquals(BlockDecisionReason.FOCUS_ACTIVE, res.reason)
+        }
+    }
 }

@@ -39,6 +39,25 @@ object DailySchedulePlanner {
 
         val linkedProj = projects.firstOrNull { it.id == block.linkedId || (block.category == "PROJECT" && it.status == "ACTIVE") }
 
+        if (block.category == "DIAGNOSTIC") {
+            return TimelineBlockDetail(
+                block = block,
+                modeType = "TES AWAL",
+                timeWindowWib = timeWindow,
+                linkedMasteryStage = "WAJIB AWAL",
+                linkedProgressText = "6 langkah ringan (~6 menit)",
+                linkedProgressRatio = 0f,
+                actionTitle = "Ukur Titik Mulai di Semua Section",
+                actionSteps = listOf(
+                    "Kerjakan 4 soal inti ringan (Aljabar, Kalkulus, Fisika, Logika) atau tekan Lewati bila belum tahu.",
+                    "Tulis 1 paragraf singkat Bahasa Inggris dan kalibrasi kondisi Speaking.",
+                    "Model BKT akan menyusun urutan blok dari pondasi yang benar agar tidak loncat ke materi lanjut."
+                ),
+                weaknessTip = "Jangan khawatir bila masih nol; tombol Lewati justru membantu sistem memulai dari pondasi yang tepat.",
+                scholarshipImpact = "Menentukan urutan belajar paling efisien untuk seluruh jalur beasiswa."
+            )
+        }
+
         val isExecution = block.category in setOf("PROJECT", "ADMIN")
         if (isExecution) {
             if (block.category == "ADMIN") {
@@ -140,89 +159,139 @@ object DailySchedulePlanner {
     }
 
     /**
-     * Ensures every day has balanced Morning, Afternoon, and Evening study/execution blocks
-     * prioritized dynamically from the user's current weakness profile so the user never wonders
-     * what to study or execute first.
+     * Ensures every day has balanced study/execution blocks aligned with BKT prerequisites:
+     * - Before the 6-minute diagnostic is completed, places Tes Pemetaan Awal first.
+     * - Never schedules a prerequisite-locked advanced block (e.g., Blok 4 Calculus) while
+     *   its foundation (e.g., Blok 1 Algebra) is still below 42%; automatically substitutes
+     *   the unlocked prerequisite while preserving the user's chosen start time & duration.
      */
     fun buildRecommendedDailyScheduleForDay(
         dayOfWeek: Int,
         existingForDay: List<StudyScheduleBlockEntity>,
         weaknessReport: WeaknessReport,
-        adaptivePlan: AdaptiveLearningPlan? = null
+        adaptivePlan: AdaptiveLearningPlan? = null,
+        diagnosticCompleted: Boolean = true
     ): List<StudyScheduleBlockEntity> {
-        val sortedExisting = existingForDay.filter { it.isEnabled }.sortedBy { it.startMinuteOfDay }
-        if (sortedExisting.size >= 3) return sortedExisting
-
-        val topNode = adaptivePlan?.topFocusNode
-        val morningNodeId = topNode?.nodeId ?: weaknessReport.weakestNodeId
-        val morningTitle = topNode?.title ?: weaknessReport.weakestNodeTitle
-        val morningCat = when (topNode?.pillar) {
+        val bktById = adaptivePlan?.skillStates?.associateBy { it.nodeId }.orEmpty()
+        val fallbackNode = adaptivePlan?.topFocusNode
+        val fallbackId = fallbackNode?.nodeId ?: "math_b1_algebra"
+        val fallbackTitle = fallbackNode?.title?.substringBefore(" (")?.trim() ?: "Blok 1: Aljabar & Persamaan"
+        val fallbackCat = when (fallbackNode?.pillar) {
             "PHYSICS" -> "PHYSICS"
             "ENGLISH" -> "ENGLISH"
             else -> "MATH"
         }
 
-        val recommendedDefaults = listOf(
-            StudyScheduleBlockEntity(
-                id = "rec_d${dayOfWeek}_morning",
+        // Gate prerequisite-locked blocks cleanly without altering user's chosen clock times
+        fun gateBlock(block: StudyScheduleBlockEntity): StudyScheduleBlockEntity {
+            if (block.category in setOf("PROJECT", "ADMIN", "DIAGNOSTIC")) return block
+            val skill = bktById[block.linkedId] ?: return block
+            if (skill.prerequisitesMet) return block
+            val prereqTitle = skill.missingPrerequisiteTitle?.substringBefore(" (")?.trim()
+            val prereqState = adaptivePlan?.skillStates?.firstOrNull {
+                prereqTitle != null && it.title.startsWith(prereqTitle) && it.prerequisitesMet
+            }
+            val targetId = prereqState?.nodeId ?: fallbackId
+            val targetTitle = (prereqState?.title ?: fallbackTitle).substringBefore(" (").trim()
+            val targetCat = when (prereqState?.pillar) {
+                "PHYSICS" -> "PHYSICS"
+                "ENGLISH" -> "ENGLISH"
+                "MATH" -> "MATH"
+                else -> fallbackCat
+            }
+            return block.copy(
+                linkedId = targetId,
+                category = targetCat,
+                title = "Belajar $targetTitle"
+            )
+        }
+
+        val sortedExisting = existingForDay
+            .filter { it.isEnabled }
+            .sortedBy { it.startMinuteOfDay }
+            .map { gateBlock(it) }
+
+        val baseList = if (sortedExisting.size >= 3) {
+            sortedExisting
+        } else {
+            val recommendedDefaults = listOf(
+                StudyScheduleBlockEntity(
+                    id = "rec_d${dayOfWeek}_morning",
+                    dayOfWeek = dayOfWeek,
+                    startMinuteOfDay = 420, // 07:00 WIB
+                    durationMinutes = 60,
+                    category = fallbackCat,
+                    linkedId = fallbackId,
+                    title = "Belajar $fallbackTitle",
+                    autoBlockApps = true,
+                    reminderMinutesBefore = 10,
+                    isEnabled = true
+                ),
+                StudyScheduleBlockEntity(
+                    id = "rec_d${dayOfWeek}_afternoon",
+                    dayOfWeek = dayOfWeek,
+                    startMinuteOfDay = 930, // 15:30 WIB
+                    durationMinutes = 60,
+                    category = "PROJECT",
+                    linkedId = "proj_imu_kalman",
+                    title = "Ngerjain Proyek Perception / GitHub Sprint",
+                    autoBlockApps = true,
+                    reminderMinutesBefore = 10,
+                    isEnabled = true
+                ),
+                StudyScheduleBlockEntity(
+                    id = "rec_d${dayOfWeek}_evening1",
+                    dayOfWeek = dayOfWeek,
+                    startMinuteOfDay = 1140, // 19:00 WIB
+                    durationMinutes = 45,
+                    category = "ENGLISH",
+                    linkedId = "eng_oral_math",
+                    title = "Belajar Speaking (Oral STEM/IELTS) & Writing",
+                    autoBlockApps = true,
+                    reminderMinutesBefore = 10,
+                    isEnabled = true
+                ),
+                StudyScheduleBlockEntity(
+                    id = "rec_d${dayOfWeek}_evening2",
+                    dayOfWeek = dayOfWeek,
+                    startMinuteOfDay = 1215, // 20:15 WIB
+                    durationMinutes = 30,
+                    category = "ADMIN",
+                    linkedId = "",
+                    title = "Cek Berkas Vault & Review Kelemahan",
+                    autoBlockApps = false,
+                    reminderMinutesBefore = 10,
+                    isEnabled = true
+                )
+            )
+            val combined = sortedExisting.toMutableList()
+            for (slot in recommendedDefaults) {
+                val overlaps = combined.any { ex ->
+                    val exEnd = ex.startMinuteOfDay + ex.durationMinutes
+                    val slEnd = slot.startMinuteOfDay + slot.durationMinutes
+                    slot.startMinuteOfDay < exEnd && slEnd > ex.startMinuteOfDay
+                }
+                if (!overlaps) combined.add(slot)
+            }
+            combined.sortedBy { it.startMinuteOfDay }
+        }
+
+        if (!diagnosticCompleted) {
+            val firstStart = (baseList.firstOrNull()?.startMinuteOfDay ?: 420).coerceAtLeast(360)
+            val diagBlock = StudyScheduleBlockEntity(
+                id = "diag_first_step_d$dayOfWeek",
                 dayOfWeek = dayOfWeek,
-                startMinuteOfDay = 360, // 06:00 WIB
-                durationMinutes = 60,
-                category = morningCat,
-                linkedId = morningNodeId,
-                title = "Belajar $morningTitle (${weaknessReport.recommendedDifficulty})",
-                autoBlockApps = true,
-                reminderMinutesBefore = 10,
-                isEnabled = true
-            ),
-            StudyScheduleBlockEntity(
-                id = "rec_d${dayOfWeek}_afternoon",
-                dayOfWeek = dayOfWeek,
-                startMinuteOfDay = 930, // 15:30 WIB
-                durationMinutes = 90,
-                category = "PROJECT",
-                linkedId = "proj_imu_kalman",
-                title = "Ngerjain Proyek Perception / GitHub Sprint",
-                autoBlockApps = true,
-                reminderMinutesBefore = 10,
-                isEnabled = true
-            ),
-            StudyScheduleBlockEntity(
-                id = "rec_d${dayOfWeek}_evening1",
-                dayOfWeek = dayOfWeek,
-                startMinuteOfDay = 1140, // 19:00 WIB
-                durationMinutes = 45,
-                category = "ENGLISH",
-                linkedId = "eng_oral_math",
-                title = "Belajar Speaking (Oral STEM/IELTS) & Academic Writing",
-                autoBlockApps = true,
-                reminderMinutesBefore = 10,
-                isEnabled = true
-            ),
-            StudyScheduleBlockEntity(
-                id = "rec_d${dayOfWeek}_evening2",
-                dayOfWeek = dayOfWeek,
-                startMinuteOfDay = 1215, // 20:15 WIB
-                durationMinutes = 45,
-                category = "ADMIN",
-                linkedId = "",
-                title = "Ngerjain Audit Berkas Vault & Review Kelemahan",
+                startMinuteOfDay = (firstStart - 15).coerceAtLeast(360),
+                durationMinutes = 6,
+                category = "DIAGNOSTIC",
+                linkedId = "diagnostic_placement",
+                title = "Tes Pemetaan Awal BKT",
                 autoBlockApps = false,
-                reminderMinutesBefore = 10,
+                reminderMinutesBefore = 0,
                 isEnabled = true
             )
-        )
-
-        // Merge: keep user's existing enabled blocks for that day and fill non-overlapping time windows
-        val combined = sortedExisting.toMutableList()
-        for (slot in recommendedDefaults) {
-            val overlaps = combined.any { ex ->
-                val exEnd = ex.startMinuteOfDay + ex.durationMinutes
-                val slEnd = slot.startMinuteOfDay + slot.durationMinutes
-                slot.startMinuteOfDay < exEnd && slEnd > ex.startMinuteOfDay
-            }
-            if (!overlaps) combined.add(slot)
+            return listOf(diagBlock) + baseList
         }
-        return combined.sortedBy { it.startMinuteOfDay }
+        return baseList
     }
 }

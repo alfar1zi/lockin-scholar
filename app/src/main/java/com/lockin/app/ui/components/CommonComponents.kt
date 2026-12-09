@@ -64,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -152,20 +153,44 @@ fun OpalFocusOrb(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = 7.dp.toPx()
-            val arcMargin = 10.dp.toPx()
+            val strokePx = 7.5.dp.toPx()
+            val arcMargin = 11.dp.toPx()
             val arcSize = Size(this.size.width - arcMargin * 2, this.size.height - arcMargin * 2)
             val innerRadius = (this.size.minDimension / 2f) - arcMargin - strokePx
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
 
-            // Quiet paper-linen center disc with crisp 1dp border
-            drawCircle(color = innerSurface, radius = innerRadius.coerceAtLeast(10f))
+            // Recessed soft outer ring halo for tactile groove depth
             drawCircle(
-                color = borderColor,
-                radius = innerRadius.coerceAtLeast(10f),
-                style = Stroke(width = 1.dp.toPx())
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x161F2620), Color.Transparent),
+                    center = Offset(center.x, center.y + 4.dp.toPx()),
+                    radius = innerRadius + strokePx * 1.4f
+                ),
+                radius = innerRadius + strokePx * 1.3f,
+                center = Offset(center.x, center.y + 3.dp.toPx())
             )
 
-            // Unfilled timer track
+            // Elevated sunlit ceramic-glass center disc
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFFFFFFF), Color(0xFFF7F9F4), Color(0xFFEDF1E8)),
+                    startY = center.y - innerRadius,
+                    endY = center.y + innerRadius
+                ),
+                radius = innerRadius.coerceAtLeast(10f)
+            )
+            // Directional specular inner rim (bright top meniscus -> soft sage-stone bottom)
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.95f), Color(0xFFD5DCD0)),
+                    startY = center.y - innerRadius,
+                    endY = center.y + innerRadius
+                ),
+                radius = innerRadius.coerceAtLeast(10f),
+                style = Stroke(width = 1.25.dp.toPx())
+            )
+
+            // Unfilled recessed timer track
             drawArc(
                 color = trackColor,
                 startAngle = -90f,
@@ -176,11 +201,13 @@ fun OpalFocusOrb(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // Filled calm arc (0% when idle so there is no distracting sliver at 12 o'clock)
+            // Filled glossy Liquid Glass arc (0% when idle so zero sliver at 12 o'clock)
             val sweep = if (isActive) animatedProgress.coerceAtLeast(0.015f) else 0f
             if (sweep > 0.005f) {
                 drawArc(
-                    color = ringColor,
+                    brush = Brush.sweepGradient(
+                        colors = listOf(ringColor, ringColor.copy(alpha = 0.82f), ringColor)
+                    ),
                     startAngle = -90f,
                     sweepAngle = 360f * sweep,
                     useCenter = false,
@@ -378,7 +405,8 @@ fun IosSectionLabel(
 }
 
 /**
- * iOS InsetGroupedList container: elevated pure-linen rounded card for clean stacked rows.
+ * iOS 26 Liquid Glass InsetGroupedList container:
+ * multi-layer ambient shadow + vertical porcelain-glass gradient + overhead specular rim.
  */
 @Composable
 fun IosInsetGroup(
@@ -390,14 +418,35 @@ fun IosInsetGroup(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
-                elevation = 2.dp,
+                elevation = 9.dp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.04f),
-                spotColor = Color.Black.copy(alpha = 0.06f)
+                ambientColor = Color(0xFF1F2620).copy(alpha = 0.08f),
+                spotColor = Color(0xFF1F2620).copy(alpha = 0.11f)
             )
             .clip(shape)
-            .background(LockInColors.Surface)
-            .border(width = 0.75.dp, color = LockInColors.Hairline, shape = shape),
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFFFFFFF), Color(0xFFFAFBF7), Color(0xFFF3F5EE))
+                )
+            )
+            .border(
+                width = 1.1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.95f), Color(0xFFD2D8CB).copy(alpha = 0.72f))
+                ),
+                shape = shape
+            )
+            .drawWithContent {
+                drawContent()
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.22f
+                    ),
+                    cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx())
+                )
+            },
         content = content
     )
 }
@@ -608,8 +657,7 @@ fun QuietSubTabRow(
 }
 
 /**
- * Ultra-clean 1-line contextual pill banner (for pending diagnostic or app update)
- * instead of multi-paragraph alert boxes.
+ * Tactile Liquid Glass 1-line contextual pill banner with overhead specular sheen.
  */
 @Composable
 fun IosSlimBanner(
@@ -621,9 +669,25 @@ fun IosSlimBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(
+                elevation = 5.dp,
+                shape = shape,
+                ambientColor = LockInColors.Accent.copy(alpha = 0.14f),
+                spotColor = LockInColors.Accent.copy(alpha = 0.18f)
+            )
             .clip(shape)
-            .background(LockInColors.AccentBg)
-            .border(0.75.dp, LockInColors.Accent.copy(alpha = 0.22f), shape)
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFEEF5F1), Color(0xFFDFEAE4))
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.85f), LockInColors.Accent.copy(alpha = 0.26f))
+                ),
+                shape = shape
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -662,7 +726,8 @@ fun IosSlimBanner(
 }
 
 /**
- * Calm Soft Linen container with whisper-quiet 0.75dp hairline and subtle ambient elevation.
+ * Tactile iOS 26 Liquid Glass Card:
+ * sculpted ceramic gradient, directional overhead specular rim, and dynamic press elevation.
  */
 @Composable
 fun BentoTile(
@@ -674,18 +739,26 @@ fun BentoTile(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val borderColor = if (accentGlow == LockInColors.Urgent) {
-        LockInColors.Urgent.copy(alpha = 0.35f)
-    } else {
-        LockInColors.Hairline
-    }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.985f else 1f,
+        targetValue = if (pressed && onClick != null) 0.98f else 1f,
         animationSpec = tween(durationMillis = 140, easing = EmilEaseOut),
         label = "tilePressScale"
     )
+    val topFill = if (containerColor == LockInColors.Surface) Color(0xFFFFFFFF) else containerColor
+    val midFill = if (containerColor == LockInColors.Surface) Color(0xFFFAFBF7) else containerColor
+    val bottomFill = if (containerColor == LockInColors.Surface) Color(0xFFF2F5ED) else containerColor
+    val rimBottom = when (accentGlow) {
+        LockInColors.Urgent -> LockInColors.Urgent.copy(alpha = 0.38f)
+        LockInColors.Accent -> LockInColors.Accent.copy(alpha = 0.28f)
+        else -> Color(0xFFCFD6C8).copy(alpha = 0.72f)
+    }
+    val shadowTint = when (accentGlow) {
+        LockInColors.Accent -> LockInColors.Accent.copy(alpha = 0.14f)
+        LockInColors.Urgent -> LockInColors.Urgent.copy(alpha = 0.14f)
+        else -> Color(0xFF1F2620).copy(alpha = 0.10f)
+    }
 
     Box(
         modifier = modifier
@@ -694,14 +767,33 @@ fun BentoTile(
                 scaleY = scale
             }
             .shadow(
-                elevation = 2.dp,
+                elevation = if (pressed && onClick != null) 3.dp else 10.dp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.04f),
-                spotColor = Color.Black.copy(alpha = 0.06f)
+                ambientColor = shadowTint,
+                spotColor = shadowTint
             )
             .clip(shape)
-            .background(containerColor)
-            .border(width = 0.75.dp, color = borderColor, shape = shape)
+            .background(
+                brush = Brush.verticalGradient(colors = listOf(topFill, midFill, bottomFill))
+            )
+            .border(
+                width = 1.15.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.95f), rimBottom)
+                ),
+                shape = shape
+            )
+            .drawWithContent {
+                drawContent()
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.28f
+                    ),
+                    cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+                )
+            }
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -717,8 +809,8 @@ fun BentoTile(
 }
 
 /**
- * Primary CTA button: Deep Calm Sage (#4A6B5D / #7BA190) fill with calm pressed state
- * (#3B574B) and Emil Kowalski tactile press feedback (scale 0.97, 140ms strong ease-out).
+ * Tactile iOS 26 Liquid Glass Primary Button:
+ * sculpted Sage vertical depth gradient, colored lift shadow, and overhead specular rim.
  */
 @Composable
 fun LiquidGlassPrimaryButton(
@@ -728,7 +820,7 @@ fun LiquidGlassPrimaryButton(
     destructive: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -736,16 +828,31 @@ fun LiquidGlassPrimaryButton(
         animationSpec = tween(durationMillis = 140, easing = EmilEaseOut),
         label = "primaryBtnScale"
     )
-    val bgColor by animateColorAsState(
+    val topColor by animateColorAsState(
         targetValue = when {
-            !enabled -> Color(0xFF7B8E83)
-            destructive -> LockInColors.Urgent
-            pressed -> LockInColors.AccentPressed
-            else -> LockInColors.Accent
+            !enabled -> Color(0xFF8B9D92)
+            destructive -> if (pressed) Color(0xFF964640) else Color(0xFFBC645E)
+            pressed -> Color(0xFF436154)
+            else -> Color(0xFF5D8171)
         },
         animationSpec = tween(durationMillis = 140, easing = EmilEaseOut),
-        label = "primaryBtnBg"
+        label = "primaryBtnTop"
     )
+    val bottomColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> Color(0xFF74877C)
+            destructive -> if (pressed) Color(0xFF7E3A35) else Color(0xFF964640)
+            pressed -> Color(0xFF334D41)
+            else -> Color(0xFF3E5C4F)
+        },
+        animationSpec = tween(durationMillis = 140, easing = EmilEaseOut),
+        label = "primaryBtnBottom"
+    )
+    val shadowColor = when {
+        !enabled -> Color.Transparent
+        destructive -> LockInColors.Urgent.copy(alpha = 0.28f)
+        else -> Color(0xFF2B4439).copy(alpha = 0.34f)
+    }
 
     Row(
         modifier = modifier
@@ -754,8 +861,32 @@ fun LiquidGlassPrimaryButton(
                 scaleX = scale
                 scaleY = scale
             }
+            .shadow(
+                elevation = if (!enabled || pressed) 2.dp else 9.dp,
+                shape = shape,
+                ambientColor = shadowColor,
+                spotColor = shadowColor
+            )
             .clip(shape)
-            .background(bgColor)
+            .background(brush = Brush.verticalGradient(colors = listOf(topColor, bottomColor)))
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.06f))
+                ),
+                shape = shape
+            )
+            .drawWithContent {
+                drawContent()
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.42f), Color.Transparent)
+                    ),
+                    start = Offset(18.dp.toPx(), 1.dp.toPx()),
+                    end = Offset(size.width - 18.dp.toPx(), 1.dp.toPx()),
+                    strokeWidth = 1.25.dp.toPx()
+                )
+            }
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -770,8 +901,7 @@ fun LiquidGlassPrimaryButton(
 }
 
 /**
- * Calm neutral secondary button (Warm Stone #EAECE4 / #272F2A, Ink text):
- * used for Pause, Reset, Steps, and secondary actions without triggering urgency.
+ * Tactile Frosted Warm Stone Secondary Button with soft ceramic gradient and white top meniscus.
  */
 @Composable
 fun LiquidGlassButton(
@@ -782,7 +912,7 @@ fun LiquidGlassButton(
     compact: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -791,8 +921,16 @@ fun LiquidGlassButton(
         label = "secondaryBtnScale"
     )
     val isDestructiveTint = tint == LockInColors.Urgent
-    val fill = if (isDestructiveTint) LockInColors.UrgentBg else LockInColors.SurfaceAlt
-    val borderColor = if (isDestructiveTint) LockInColors.Urgent.copy(alpha = 0.35f) else LockInColors.Hairline
+    val fillBrush = if (isDestructiveTint) {
+        Brush.verticalGradient(listOf(Color(0xFFF9EFEF), Color(0xFFF0DFDD)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFF7F8F4), Color(0xFFE7EBE1)))
+    }
+    val borderBrush = if (isDestructiveTint) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), LockInColors.Urgent.copy(alpha = 0.34f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFFCCD2C4).copy(alpha = 0.80f)))
+    }
 
     Row(
         modifier = modifier
@@ -800,11 +938,17 @@ fun LiquidGlassButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (enabled) 1f else 0.50f
+                alpha = if (enabled) 1f else 0.55f
             }
+            .shadow(
+                elevation = if (!enabled || pressed) 1.dp else 4.dp,
+                shape = shape,
+                ambientColor = Color(0xFF1F2620).copy(alpha = 0.08f),
+                spotColor = Color(0xFF1F2620).copy(alpha = 0.10f)
+            )
             .clip(shape)
-            .background(fill)
-            .border(width = 1.dp, color = borderColor, shape = shape)
+            .background(fillBrush)
+            .border(width = 1.dp, brush = borderBrush, shape = shape)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -829,31 +973,36 @@ fun SegmentedPillBar(
     modifier: Modifier = Modifier
 ) {
     val evenFit = options.size <= 4
-    val trackShape = RoundedCornerShape(14.dp)
+    val trackShape = RoundedCornerShape(16.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(trackShape)
-            .background(LockInColors.SurfaceAlt)
-            .border(width = 1.dp, color = LockInColors.Hairline, shape = trackShape)
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFE3E7DD), Color(0xFFECEFE7))
+                )
+            )
+            .border(
+                width = 0.9.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFCDD3C6), Color.White.copy(alpha = 0.85f))
+                ),
+                shape = trackShape
+            )
             .padding(4.dp)
             .then(if (evenFit) Modifier else Modifier.horizontalScroll(rememberScrollState())),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         options.forEachIndexed { idx, label ->
             val selected = idx == selectedIndex
-            val tabShape = RoundedCornerShape(10.dp)
+            val tabShape = RoundedCornerShape(12.dp)
             val tabInteraction = remember { MutableInteractionSource() }
             val tabPressed by tabInteraction.collectIsPressedAsState()
             val tabScale by animateFloatAsState(
                 targetValue = if (tabPressed) 0.97f else 1f,
                 animationSpec = tween(durationMillis = 120, easing = EmilEaseOut),
                 label = "segTabScale"
-            )
-            val tabBg by animateColorAsState(
-                targetValue = if (selected) LockInColors.SurfacePure else Color.Transparent,
-                animationSpec = tween(durationMillis = 160, easing = EmilEaseOut),
-                label = "segTabBg"
             )
             val tabText by animateColorAsState(
                 targetValue = if (selected) LockInColors.Ink else LockInColors.Muted,
@@ -870,16 +1019,28 @@ fun SegmentedPillBar(
                     }
                     .then(
                         if (selected) {
-                            Modifier.shadow(
-                                elevation = 2.dp,
-                                shape = tabShape,
-                                ambientColor = Color.Black.copy(alpha = 0.06f),
-                                spotColor = Color.Black.copy(alpha = 0.08f)
-                            )
-                        } else Modifier
+                            Modifier
+                                .shadow(
+                                    elevation = 4.dp,
+                                    shape = tabShape,
+                                    ambientColor = Color(0xFF1F2620).copy(alpha = 0.08f),
+                                    spotColor = Color(0xFF1F2620).copy(alpha = 0.12f)
+                                )
+                                .clip(tabShape)
+                                .background(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color(0xFFFFFFFF), Color(0xFFF4F6F0))
+                                    )
+                                )
+                                .border(
+                                    width = 0.9.dp,
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color.White, Color(0xFFD5DCD0))
+                                    ),
+                                    shape = tabShape
+                                )
+                        } else Modifier.clip(tabShape)
                     )
-                    .clip(tabShape)
-                    .background(tabBg)
                     .clickable(
                         interactionSource = tabInteraction,
                         indication = null,
@@ -913,16 +1074,26 @@ fun FloatingNavPill(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 10.dp)
-            .height(64.dp)
+            .height(66.dp)
             .shadow(
-                elevation = 8.dp,
+                elevation = 14.dp,
                 shape = dockShape,
-                ambientColor = Color.Black.copy(alpha = 0.07f),
-                spotColor = Color.Black.copy(alpha = 0.10f)
+                ambientColor = Color(0xFF1F2620).copy(alpha = 0.12f),
+                spotColor = Color(0xFF1F2620).copy(alpha = 0.16f)
             )
             .clip(dockShape)
-            .background(LockInColors.SurfacePure)
-            .border(width = 0.75.dp, color = LockInColors.Hairline, shape = dockShape)
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFBFFFFFF), Color(0xF5F8FAF5), Color(0xF2EDF1E8))
+                )
+            )
+            .border(
+                width = 1.25.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White, Color(0xFFCCD4C6).copy(alpha = 0.78f))
+                ),
+                shape = dockShape
+            )
             .padding(horizontal = 7.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -935,11 +1106,6 @@ fun FloatingNavPill(
                 targetValue = if (navPressed) 0.96f else 1f,
                 animationSpec = tween(durationMillis = 120, easing = EmilEaseOut),
                 label = "navItemScale"
-            )
-            val pillBg by animateColorAsState(
-                targetValue = if (selected) LockInColors.AccentBg else Color.Transparent,
-                animationSpec = tween(durationMillis = 160, easing = EmilEaseOut),
-                label = "navPillBg"
             )
             val contentTint by animateColorAsState(
                 targetValue = if (selected) LockInColors.AccentHi else LockInColors.Muted,
@@ -955,7 +1121,23 @@ fun FloatingNavPill(
                         scaleY = navScale
                     }
                     .clip(pillShape)
-                    .background(pillBg)
+                    .then(
+                        if (selected) {
+                            Modifier
+                                .background(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color(0xFFEAF3EE), Color(0xFFD6E5DD))
+                                    )
+                                )
+                                .border(
+                                    width = 0.9.dp,
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color.White.copy(alpha = 0.90f), LockInColors.Accent.copy(alpha = 0.20f))
+                                    ),
+                                    shape = pillShape
+                                )
+                        } else Modifier
+                    )
                     .clickable(
                         interactionSource = navInteraction,
                         indication = null,

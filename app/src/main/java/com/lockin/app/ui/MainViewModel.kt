@@ -105,6 +105,7 @@ data class MainUiState(
     val weaknessReport: WeaknessReport = WeaknessAndAdaptiveEngine.analyze(emptyList(), emptyList(), emptyList()),
     val adaptivePlan: AdaptiveLearningPlan = AdaptiveLearningEngine.computePlan(0L, emptyList(), emptyList(), emptyList()),
     val recommendedTodaySchedule: List<StudyScheduleBlockEntity> = emptyList(),
+    val recommendedTomorrowSchedule: List<StudyScheduleBlockEntity> = emptyList(),
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val permissions: BlockerPermissionStatus = BlockerPermissionStatus(),
     val isBusySyncing: Boolean = false,
@@ -250,13 +251,24 @@ class MainViewModel(
             oralRecordings = sec.recordings,
             mextEnabled = core.settings.mextTrackEnabled
         )
-        val wibTodayDow = WibTimeConverter.toWibDate(now).dayOfWeek.value
+        val wibTodayDate = WibTimeConverter.toWibDate(now)
+        val wibTodayDow = wibTodayDate.dayOfWeek.value
+        val wibTomorrowDow = wibTodayDate.plusDays(1).dayOfWeek.value
         val todayExisting = sec.schedules.filter { it.dayOfWeek == wibTodayDow }
+        val tomorrowExisting = sec.schedules.filter { it.dayOfWeek == wibTomorrowDow }
         val recommendedToday = DailySchedulePlanner.buildRecommendedDailyScheduleForDay(
             dayOfWeek = wibTodayDow,
             existingForDay = todayExisting,
             weaknessReport = weakness,
-            adaptivePlan = adaptivePlan
+            adaptivePlan = adaptivePlan,
+            diagnosticCompleted = core.settings.diagnosticCompleted
+        )
+        val recommendedTomorrow = DailySchedulePlanner.buildRecommendedDailyScheduleForDay(
+            dayOfWeek = wibTomorrowDow,
+            existingForDay = tomorrowExisting,
+            weaknessReport = weakness,
+            adaptivePlan = adaptivePlan,
+            diagnosticCompleted = true
         )
         MainUiState(
             settings = core.settings,
@@ -290,11 +302,13 @@ class MainViewModel(
                 masteryNodes = core.mastery,
                 projects = sec.projects,
                 mextEnabled = core.settings.mextTrackEnabled,
-                adaptivePlan = adaptivePlan
+                adaptivePlan = adaptivePlan,
+                diagnosticCompleted = core.settings.diagnosticCompleted
             ),
             weaknessReport = weakness,
             adaptivePlan = adaptivePlan,
             recommendedTodaySchedule = recommendedToday,
+            recommendedTomorrowSchedule = recommendedTomorrow,
             installedApps = apps,
             permissions = perms,
             isBusySyncing = syncing,
@@ -480,7 +494,16 @@ class MainViewModel(
     }
 
     fun toggleManualShield(enabled: Boolean) {
-        viewModelScope.launch { prefs.setManualShield(enabled) }
+        refreshPermissionsAndApps()
+        viewModelScope.launch {
+            prefs.setManualShield(enabled)
+            val perms = permissionsFlow.value
+            statusMsgFlow.value = when {
+                !enabled -> "Focus Shield dimatikan."
+                !perms.accessibility -> "Shield aktif, tetapi izin Aksesibilitas belum nyala. Aktifkan di App Blocker agar sosmed langsung terblokir."
+                else -> "Focus Shield aktif: sosmed terblokir (WhatsApp, Gemini, ChatGPT, Chrome & YouTube tetap bisa dibuka)."
+            }
+        }
     }
 
     fun setStrictMode(enabled: Boolean) {
@@ -867,7 +890,27 @@ class MainViewModel(
     fun deleteScheduleBlock(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
             db.scheduleDao().deleteById(id)
-            ScheduleAlarmScheduler.scheduleAll(context, db.scheduleDao().getEnabledOnce())
+            ScheduleAlarmScheduler.scheduleAll(context, db.scheduleDao().getAllOnce())
+        }
+    }
+
+    fun saveScheduleTimesForDay(
+        dayOfWeek: Int,
+        updatedBlocks: List<StudyScheduleBlockEntity>,
+        markPlannedDateIso: String? = null
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val persistable = updatedBlocks
+                .filter { it.category != "DIAGNOSTIC" }
+                .map { it.copy(dayOfWeek = dayOfWeek) }
+            if (persistable.isNotEmpty()) {
+                db.scheduleDao().upsertAll(persistable)
+            }
+            if (!markPlannedDateIso.isNullOrBlank()) {
+                prefs.setLastPlannedDateWib(markPlannedDateIso)
+            }
+            ScheduleAlarmScheduler.scheduleAll(context, db.scheduleDao().getAllOnce())
+            statusMsgFlow.value = "Jam belajar tersimpan & alarm WIB diperbarui."
         }
     }
 

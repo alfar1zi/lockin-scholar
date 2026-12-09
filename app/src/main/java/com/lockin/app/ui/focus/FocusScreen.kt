@@ -208,7 +208,6 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(LockInColors.Bg)
             .padding(horizontal = 20.dp),
         contentPadding = PaddingValues(bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)

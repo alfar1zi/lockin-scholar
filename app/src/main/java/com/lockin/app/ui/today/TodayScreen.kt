@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,13 +25,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,10 +62,12 @@ import com.lockin.app.ui.components.LiquidGlassButton
 import com.lockin.app.ui.components.LiquidGlassPrimaryButton
 import com.lockin.app.ui.components.OpalFocusOrb
 import com.lockin.app.ui.components.PhosphorIcon
+import com.lockin.app.ui.components.QuietSubTabRow
 import com.lockin.app.ui.components.StatusPill
 import com.lockin.app.ui.components.dayOfWeekLabel
 import com.lockin.app.ui.components.formatMinuteOfDay
 import com.lockin.app.ui.theme.LockInColors
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -76,8 +81,13 @@ fun TodayScreen(
     onNavigateToScholarships: () -> Unit
 ) {
     val nowEpoch = System.currentTimeMillis()
-    val wibDate = remember(nowEpoch / 60_000L) { WibTimeConverter.toWibDate(nowEpoch) }
+    val wibNow = remember(nowEpoch / 60_000L) { ZonedDateTime.now(WibTimeConverter.WIB_ZONE) }
+    val wibDate = wibNow.toLocalDate()
     val todayDow = wibDate.dayOfWeek.value
+    val tomorrowDate = wibDate.plusDays(1)
+    val tomorrowDow = tomorrowDate.dayOfWeek.value
+    val tomorrowIso = tomorrowDate.toString()
+    val needsEveningTomorrowPlan = wibNow.hour >= 19 && state.settings.lastPlannedDateWib != tomorrowIso
     val dateSubtitle = remember(wibDate) {
         val monthShort = wibDate.format(DateTimeFormatter.ofPattern("d MMM", Locale("id", "ID")))
         "${dayOfWeekLabel(todayDow)}, $monthShort"
@@ -92,6 +102,8 @@ fun TodayScreen(
     var selectedTimelineBlock by remember { mutableStateOf<StudyScheduleBlockEntity?>(null) }
     var showBktSheet by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
+    var showSchedulePlannerSheet by remember { mutableStateOf(false) }
+    var plannerDayTab by remember { mutableIntStateOf(1) } // 0 = Hari Ini, 1 = Besok
 
     val timerProgress = if (state.timer.isRunning && state.timer.totalSeconds > 0) {
         (state.timer.totalSeconds - state.timer.remainingSeconds).toFloat() / state.timer.totalSeconds.toFloat()
@@ -100,7 +112,6 @@ fun TodayScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(LockInColors.Bg)
             .padding(horizontal = 20.dp),
         contentPadding = PaddingValues(bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -179,8 +190,22 @@ fun TodayScreen(
             }
         }
 
+        if (needsEveningTomorrowPlan) {
+            item {
+                IosSlimBanner(
+                    title = "Atur jam belajar besok (${dayOfWeekLabel(tomorrowDow)})",
+                    badge = "Pilih Jam",
+                    onClick = {
+                        plannerDayTab = 1
+                        showSchedulePlannerSheet = true
+                    }
+                )
+            }
+        }
+
         // Minimal Hero Focus Card (one focal point, generous breathing room)
         item {
+            val isDiagnosticHero = !state.timer.isRunning && state.nextAction?.category == "DIAGNOSTIC"
             BentoTile {
                 Column(
                     modifier = Modifier
@@ -194,15 +219,20 @@ fun TodayScreen(
                         phaseMode = state.timer.mode,
                         centerLabel = if (state.timer.isRunning) {
                             String.format("%02d:%02d", state.timer.remainingSeconds / 60, state.timer.remainingSeconds % 60)
-                        } else if (shieldActive) "Aktif" else "${state.nextAction?.suggestedMinutes ?: 45}m",
+                        } else if (isDiagnosticHero) "6m"
+                        else if (shieldActive) "Aktif" else "${state.nextAction?.suggestedMinutes ?: 45}m",
                         centerSub = when {
                             state.timer.mode == "SHORT_BREAK" -> "Istirahat"
                             state.timer.mode == "LONG_BREAK" -> "Istirahat Panjang"
+                            isDiagnosticHero -> "Langkah 1"
                             shieldActive -> "Fokus Terkunci"
                             else -> "Sesi Berikutnya"
                         },
                         size = 188.dp,
-                        onClick = { vm.toggleManualShield(!state.settings.focusShieldManualOn) }
+                        onClick = {
+                            if (isDiagnosticHero) vm.openDiagnostic()
+                            else vm.toggleManualShield(!state.settings.focusShieldManualOn)
+                        }
                     )
 
                     Spacer(Modifier.height(16.dp))
@@ -221,6 +251,10 @@ fun TodayScreen(
                     LiquidGlassPrimaryButton(
                         onClick = {
                             val rec = state.nextAction
+                            if (!state.timer.isRunning && rec?.category == "DIAGNOSTIC") {
+                                vm.openDiagnostic()
+                                return@LiquidGlassPrimaryButton
+                            }
                             if (rec != null) {
                                 vm.startFocusSession(
                                     title = rec.title,
@@ -237,7 +271,11 @@ fun TodayScreen(
                         PhosphorIcon(R.drawable.ic_play, tint = LockInColors.OnAccent, size = 15.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (state.timer.isRunning) "Buka Timer" else "Mulai Fokus",
+                            text = when {
+                                state.timer.isRunning -> "Buka Timer"
+                                isDiagnosticHero -> "Mulai Tes Awal"
+                                else -> "Mulai Fokus"
+                            },
                             color = LockInColors.OnAccent,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -278,7 +316,7 @@ fun TodayScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = state.adaptivePlan.topFocusNode?.title ?: "Model BKT",
+                            text = state.adaptivePlan.topFocusNode?.title?.substringAfter(": ")?.trim() ?: "Model BKT",
                             style = MaterialTheme.typography.labelMedium,
                             color = LockInColors.Accent,
                             maxLines = 1,
@@ -325,25 +363,35 @@ fun TodayScreen(
             }
         }
 
-        // Minimal InsetGrouped Schedule List (tap any row for full detail sheet)
+        // Minimal InsetGrouped Schedule List (tap row for details, "Atur Waktu" for flexible daily/tomorrow timing)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 IosSectionLabel(
                     title = "Jadwal Hari Ini",
-                    actionLabel = "Ingatkan",
-                    onAction = { vm.triggerPushReminderTest() }
+                    actionLabel = "Atur Waktu",
+                    onAction = {
+                        plannerDayTab = if (wibNow.hour >= 19) 1 else 0
+                        showSchedulePlannerSheet = true
+                    }
                 )
 
                 IosInsetGroup {
                     todaySchedules.forEachIndexed { idx, block ->
+                        val isDiagnostic = block.category == "DIAGNOSTIC"
                         val isStudyMode = block.category !in setOf("PROJECT", "ADMIN")
-                        val dotColor = if (isStudyMode) LockInColors.Accent else LockInColors.ShortBreak
-                        val startClock = formatMinuteOfDay(block.startMinuteOfDay)
+                        val dotColor = when {
+                            isDiagnostic -> LockInColors.Amber
+                            isStudyMode -> LockInColors.Accent
+                            else -> LockInColors.ShortBreak
+                        }
+                        val startClock = if (isDiagnostic) "Awal" else formatMinuteOfDay(block.startMinuteOfDay)
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { selectedTimelineBlock = block }
+                                .clickable {
+                                    if (isDiagnostic) vm.openDiagnostic() else selectedTimelineBlock = block
+                                }
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -607,6 +655,214 @@ fun TodayScreen(
                     }
                 }
                 Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 4: Flexible Nightly & Daily Time Picker (Fixed System Duration, User Picks Clock Times)
+    if (showSchedulePlannerSheet) {
+        val targetDow = if (plannerDayTab == 0) todayDow else tomorrowDow
+        val rawBase = if (plannerDayTab == 0) {
+            state.schedules.filter { it.dayOfWeek == todayDow }.ifEmpty { state.recommendedTodaySchedule.filter { it.category != "DIAGNOSTIC" } }
+        } else {
+            state.schedules.filter { it.dayOfWeek == tomorrowDow }.ifEmpty { state.recommendedTomorrowSchedule }
+        }
+        val gatedPreview = remember(targetDow, rawBase, state.adaptivePlan) {
+            DailySchedulePlanner.buildRecommendedDailyScheduleForDay(
+                dayOfWeek = targetDow,
+                existingForDay = rawBase.map { it.copy(isEnabled = true) },
+                weaknessReport = state.weaknessReport,
+                adaptivePlan = state.adaptivePlan,
+                diagnosticCompleted = true
+            ).map { rec ->
+                val saved = rawBase.firstOrNull { it.id == rec.id }
+                if (saved != null) rec.copy(isEnabled = saved.isEnabled) else rec
+            }
+        }
+        var draftBlocks by remember(targetDow, gatedPreview) { mutableStateOf(gatedPreview) }
+
+        val enabledSorted = draftBlocks.filter { it.isEnabled }.sortedBy { it.startMinuteOfDay }
+        val hasOverlap = enabledSorted.zipWithNext().any { (a, b) ->
+            (a.startMinuteOfDay + a.durationMinutes) > b.startMinuteOfDay
+        }
+
+        CalmBottomSheet(
+            onDismissRequest = { showSchedulePlannerSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Atur Jam Belajar", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                Text(
+                    "Materi dan durasi sudah disusun sistem. Pilih jam mulai di sela kuliah atau kegiatanmu.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LockInColors.Muted
+                )
+
+                QuietSubTabRow(
+                    options = listOf("Hari Ini (${dayOfWeekLabel(todayDow)})", "Besok (${dayOfWeekLabel(tomorrowDow)})"),
+                    selectedIndex = plannerDayTab,
+                    onSelect = { plannerDayTab = it }
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    draftBlocks.forEachIndexed { idx, block ->
+                        val endMin = (block.startMinuteOfDay + block.durationMinutes).coerceAtMost(23 * 60 + 55)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(LockInColors.Bg)
+                                .border(0.75.dp, LockInColors.Hairline, RoundedCornerShape(16.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = block.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (block.isEnabled) LockInColors.Ink else LockInColors.Subtle,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Durasi tetap: ${block.durationMinutes} mnt",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LockInColors.Accent
+                                    )
+                                }
+                                Switch(
+                                    checked = block.isEnabled,
+                                    onCheckedChange = { on ->
+                                        draftBlocks = draftBlocks.mapIndexed { i, b ->
+                                            if (i == idx) b.copy(isEnabled = on) else b
+                                        }
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = LockInColors.SurfacePure,
+                                        checkedTrackColor = LockInColors.Accent,
+                                        uncheckedThumbColor = LockInColors.SurfacePure,
+                                        uncheckedTrackColor = LockInColors.SurfaceAlt,
+                                        uncheckedBorderColor = LockInColors.Border
+                                    )
+                                )
+                            }
+
+                            if (block.isEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(LockInColors.SurfaceAlt)
+                                            .clickable {
+                                                draftBlocks = draftBlocks.mapIndexed { i, b ->
+                                                    if (i == idx) b.copy(startMinuteOfDay = (b.startMinuteOfDay - 15).coerceAtLeast(300)) else b
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    ) {
+                                        Text("-15m", style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
+                                    }
+
+                                    Text(
+                                        text = "${formatMinuteOfDay(block.startMinuteOfDay)} - ${formatMinuteOfDay(endMin)} WIB",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = LockInColors.Ink,
+                                        fontWeight = FontWeight.Bold
+                                    )
+
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(LockInColors.SurfaceAlt)
+                                            .clickable {
+                                                draftBlocks = draftBlocks.mapIndexed { i, b ->
+                                                    if (i == idx) b.copy(startMinuteOfDay = (b.startMinuteOfDay + 15).coerceAtMost(23 * 60)) else b
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    ) {
+                                        Text("+15m", style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf("07:00" to 420, "13:00" to 780, "16:30" to 990, "19:30" to 1170, "21:00" to 1260).forEach { (lbl, mins) ->
+                                        val chosen = block.startMinuteOfDay == mins
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (chosen) LockInColors.AccentBg else LockInColors.SurfacePure)
+                                                .border(0.75.dp, if (chosen) LockInColors.Accent else LockInColors.Hairline, RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    draftBlocks = draftBlocks.mapIndexed { i, b ->
+                                                        if (i == idx) b.copy(startMinuteOfDay = mins) else b
+                                                    }
+                                                }
+                                                .padding(vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = lbl,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (chosen) LockInColors.AccentHi else LockInColors.Muted,
+                                                fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = LockInColors.Hairline, thickness = 0.75.dp)
+
+                if (hasOverlap) {
+                    Text(
+                        text = "Ada dua blok aktif yang waktunya bertabrakan. Geser salah satu jam sebelum menyimpan.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LockInColors.Urgent
+                    )
+                }
+
+                LiquidGlassPrimaryButton(
+                    onClick = {
+                        vm.saveScheduleTimesForDay(
+                            dayOfWeek = targetDow,
+                            updatedBlocks = draftBlocks,
+                            markPlannedDateIso = if (plannerDayTab == 1) tomorrowIso else null
+                        )
+                        showSchedulePlannerSheet = false
+                    },
+                    enabled = !hasOverlap,
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) {
+                    Text("Simpan Jadwal", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(6.dp))
             }
         }
     }

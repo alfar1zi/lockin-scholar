@@ -117,15 +117,30 @@ class DatabaseInitializer(
             listOf(
                 BlockedAppRuleEntity("com.google.android.youtube", "YouTube (Materi & Kuliah)", "VIDEO", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true),
                 BlockedAppRuleEntity("com.android.chrome", "Google Chrome (Riset & Portal)", "OTHER", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true),
+                BlockedAppRuleEntity("com.whatsapp", "WhatsApp (Komunikasi)", "OTHER", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true),
+                BlockedAppRuleEntity("com.google.android.apps.bard", "Google Gemini (AI Belajar)", "OTHER", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true),
+                BlockedAppRuleEntity("com.openai.chatgpt", "ChatGPT (AI Belajar)", "OTHER", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true),
                 BlockedAppRuleEntity("com.instagram.android", "Instagram", "SOCIAL", isBlocked = true, dailyLimitMinutes = 15, isWhitelistedLocked = false),
+                BlockedAppRuleEntity("com.instagram.lite", "Instagram Lite", "SOCIAL", isBlocked = true, dailyLimitMinutes = 15, isWhitelistedLocked = false),
                 BlockedAppRuleEntity("com.zhiliaoapp.musically", "TikTok", "SOCIAL", isBlocked = true, dailyLimitMinutes = 10, isWhitelistedLocked = false),
                 BlockedAppRuleEntity("com.ss.android.ugc.trill", "TikTok (Asia)", "SOCIAL", isBlocked = true, dailyLimitMinutes = 10, isWhitelistedLocked = false),
+                BlockedAppRuleEntity("com.zhiliaoapp.musically.go", "TikTok Lite", "SOCIAL", isBlocked = true, dailyLimitMinutes = 10, isWhitelistedLocked = false),
                 BlockedAppRuleEntity("com.twitter.android", "X / Twitter", "SOCIAL", isBlocked = true, dailyLimitMinutes = 15, isWhitelistedLocked = false),
                 BlockedAppRuleEntity("com.facebook.katana", "Facebook", "SOCIAL", isBlocked = true, dailyLimitMinutes = 15, isWhitelistedLocked = false),
+                BlockedAppRuleEntity("com.facebook.lite", "Facebook Lite", "SOCIAL", isBlocked = true, dailyLimitMinutes = 15, isWhitelistedLocked = false),
                 BlockedAppRuleEntity("com.reddit.frontpage", "Reddit", "SOCIAL", isBlocked = true, dailyLimitMinutes = 15, isWhitelistedLocked = false),
                 BlockedAppRuleEntity("com.instagram.barcelona", "Threads", "SOCIAL", isBlocked = true, dailyLimitMinutes = 10, isWhitelistedLocked = false),
-                BlockedAppRuleEntity("com.discord", "Discord", "SOCIAL", isBlocked = false, dailyLimitMinutes = 30, isWhitelistedLocked = false)
+                BlockedAppRuleEntity("com.snapchat.android", "Snapchat", "SOCIAL", isBlocked = true, dailyLimitMinutes = 10, isWhitelistedLocked = false),
+                BlockedAppRuleEntity("com.discord", "Discord", "SOCIAL", isBlocked = true, dailyLimitMinutes = 30, isWhitelistedLocked = false)
             )
         )
+        // Enforce permanent whitelist on existing DB installs too
+        listOf(
+            BlockedAppRuleEntity("com.google.android.youtube", "YouTube (Materi & Kuliah)", "VIDEO", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true),
+            BlockedAppRuleEntity("com.android.chrome", "Google Chrome (Riset & Portal)", "OTHER", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true),
+            BlockedAppRuleEntity("com.whatsapp", "WhatsApp (Komunikasi)", "OTHER", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true),
+            BlockedAppRuleEntity("com.google.android.apps.bard", "Google Gemini (AI Belajar)", "OTHER", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true),
+            BlockedAppRuleEntity("com.openai.chatgpt", "ChatGPT (AI Belajar)", "OTHER", isBlocked = false, dailyLimitMinutes = 999, isWhitelistedLocked = true)
+        ).forEach { db.blockerDao().upsertRule(it) }
     }
 }
