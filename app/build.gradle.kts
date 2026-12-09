@@ -61,8 +61,11 @@ android {
         release {
             isMinifyEnabled = false
             val releaseConfig = signingConfigs.findByName("release")
+            val isReleaseTaskRequested = gradle.startParameter.taskNames.any {
+                it.contains("release", ignoreCase = true) || it.contains("bundle", ignoreCase = true)
+            }
             val isStrictRelease = System.getenv("CI") == "true" || !System.getenv("LOCKIN_KEYSTORE_PATH").isNullOrBlank()
-            if (isStrictRelease && releaseConfig == null) {
+            if (isStrictRelease && isReleaseTaskRequested && releaseConfig == null) {
                 throw GradleException("Release signing config is missing in strict/CI mode. Refusing to fall back to debug keystore.")
             }
             signingConfig = releaseConfig ?: signingConfigs.getByName("debug")
