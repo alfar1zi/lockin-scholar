@@ -223,8 +223,8 @@ object UploadVerificationEngine {
         }
 
         if (isIelts || cat == "LANGUAGE_IELTS") {
-            // Strict priority tiers: Overall Band Score -> Band Score (ignoring "9-band scale") -> IELTS X.0/X.5 -> last X.0/X.5
-            val overallMatch = Regex("(?i)overall\\s*(?:band)?\\s*(?:score)?[^0-9]{0,18}([3-9](?:\\.[05])?)(?![0-9])").find(raw)
+            // Strict priority tiers: Overall Band/Score -> Band Score (ignoring "9-band scale") -> IELTS X.0/X.5 -> last X.0/X.5
+            val overallMatch = Regex("(?i)overall\\s*(?:band\\s*score|band|score|result)[^0-9]{0,16}([3-9](?:\\.[05])?)(?![0-9])").find(raw)
             val bandScoreMatch = Regex("(?i)(?<!9[-\\s])band\\s*score[^0-9]{0,18}([3-9](?:\\.[05])?)(?![0-9])").find(raw)
             val ieltsDecimalMatch = Regex("(?i)ielts(?!\\s*9\\s*-?\\s*band)[^0-9]{0,20}([3-9]\\.[05])(?![0-9])").find(raw)
             val fallbackLastDecimal = Regex("\\b([4-8]\\.[05]|9\\.0)\\b").findAll(raw).lastOrNull()
@@ -269,7 +269,16 @@ object UploadVerificationEngine {
             return VerificationResult(true, "JLPT N${lvl.toInt()} terverifikasi.", extractedScore = lvl, verifiedPoints = pts, detectedKeywords = listOf("JLPT"), wordCount = wordCount)
         }
 
-        return VerificationResult(true, "Sertifikat bahasa terverifikasi.", verifiedPoints = 8, detectedKeywords = listOf("TOEFL"), wordCount = wordCount)
+        val toeflMatch = Regex("(?i)(?:total\\s*score|toefl\\s*ibt|score)[^0-9]{0,16}(1[0-2][0-9]|[6-9][0-9])(?![0-9])").find(raw)
+        val toeflScore = toeflMatch?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it in 60.0..120.0 }
+        return VerificationResult(
+            true,
+            if (toeflScore != null) "TOEFL iBT ${toeflScore.toInt()} terverifikasi." else "Sertifikat bahasa terverifikasi.",
+            extractedScore = toeflScore,
+            verifiedPoints = 8,
+            detectedKeywords = listOf("TOEFL"),
+            wordCount = wordCount
+        )
     }
 
     private fun verifyStandardizedTest(lower: String, raw: String, wordCount: Int): VerificationResult {
@@ -288,9 +297,8 @@ object UploadVerificationEngine {
         if (hits.isEmpty()) {
             return VerificationResult(false, "Tidak terdeteksi skor Standardized Test resmi (SAT/ACT/UTBK/IB/A-Level).", wordCount = wordCount)
         }
-        val labeledScore = Regex("(?i)(?:total|composite|overall|skor|score)[^0-9]{0,18}(1[0-6][0-9]{2}|[4-9][0-9]{2})(?![0-9])").find(raw)
-        val fallbackScore = Regex("\\b(1[0-6][0-9]{2}|[5-9][0-9]{2})\\b").find(raw)
-        val score = (labeledScore ?: fallbackScore)?.groupValues?.get(1)?.toDoubleOrNull() ?: 1.0
+        val labeledScore = Regex("(?i)(?:total|composite|overall|skor|score|sat|utbk)[^0-9]{0,18}(1[0-6][0-9]{2}|[4-9][0-9]{2})(?![0-9])").find(raw)
+        val score = labeledScore?.groupValues?.get(1)?.toDoubleOrNull() ?: 1.0
         return VerificationResult(true, "Standardized Test terverifikasi (${hits.first()}).", extractedScore = score, verifiedPoints = 20, detectedKeywords = hits, wordCount = wordCount)
     }
 

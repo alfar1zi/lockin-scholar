@@ -87,17 +87,20 @@ object OralDspAnalyzer {
         val sortedDb = frameDb.sortedArray()
         val p10Db = sortedDb[(frameCount * 0.10).toInt().coerceIn(0, frameCount - 1)]
         val veryQuiet = frameDb.filter { it < -48.0 }.sorted()
-        val noiseFloorDb = if (veryQuiet.size >= 2) {
+        val minQuietFrames = (frameCount * 0.08).toInt().coerceAtLeast(6)
+        val noiseFloorDb = if (veryQuiet.size >= minQuietFrames) {
             veryQuiet[(veryQuiet.size * 0.25).toInt().coerceIn(0, veryQuiet.size - 1)]
+        } else if (p10Db > -28.0) {
+            // Continuous speech with no silent gap in the clip: do not mistake speech energy for room noise
+            (p10Db - 14.0).coerceIn(-56.0, -34.0)
         } else {
-            // Respect real ambient room noise (e.g. -40 dB AC/fan) instead of clamping to -54 dB
-            p10Db.coerceIn(-62.0, -32.0)
+            p10Db.coerceIn(-62.0, -30.0)
         }
         val peakRmsDb = sortedDb[(frameCount * 0.98).toInt().coerceIn(0, frameCount - 1)]
         val avgRmsDb = frameDb.average()
 
         // Adaptive threshold above true room floor + harmonic bypass for quiet mics in quiet rooms
-        val adaptiveThreshDb = (noiseFloorDb + 8.5).coerceIn(-52.0, -24.0)
+        val adaptiveThreshDb = (noiseFloorDb + 8.5).coerceIn(-52.0, -18.0)
 
         val isVoiced = BooleanArray(frameCount)
         val rawPitches = DoubleArray(frameCount)
@@ -110,7 +113,7 @@ object OralDspAnalyzer {
                 val (f0, clarity) = estimateNormalizedPitch(samples, off, frameSize, sampleRate)
                 val isClearHarmonic = clarity >= 0.44 && f0 in 65.0..400.0 && frameLevel >= maxOf(-50.0, noiseFloorDb + 4.5)
                 val isEnergyVoice = frameLevel >= adaptiveThreshDb &&
-                    ((clarity >= 0.36 && f0 in 65.0..400.0) || (frameLevel >= noiseFloorDb + 11.0 && frameZcr[f] in 0.02..0.46))
+                    ((clarity >= 0.36 && f0 in 65.0..400.0) || (frameLevel >= noiseFloorDb + 12.0 && frameZcr[f] in 0.02..0.30))
                 if (isClearHarmonic || isEnergyVoice) {
                     isVoiced[f] = true
                     voicedFrames++
@@ -207,29 +210,56 @@ object OralDspAnalyzer {
             sqrt(smoothedPitches.sumOf { (it - meanP) * (it - meanP) } / smoothedPitches.size)
         } else 0.0
 
-        // Detect prolonged flat-pitch vowel filler plateaus (>= 550ms steady F0 with <4.8Hz drift: "hmmm", "eeee", "ehhh")
+        // Build per-frame median-smoothed F0 array for glitch-free filler plateau detection
+        val smoothPitchArr = DoubleArray(frameCount)
+        validIdx.forEachIndexed { i, fIdx ->
+            smoothPitchArr[fIdx] = smoothedPitches[i]
+        }
+        val smoothDbForFiller = DoubleArray(frameCount) { f ->
+            val a = frameDb[(f - 1).coerceAtLeast(0)]
+            val b = frameDb[f]
+            val c = frameDb[(f + 1).coerceAtMost(frameCount - 1)]
+            (a + 2.0 * b + c) / 4.0
+        }
+
+        // Detect prolonged flat-pitch & flat-energy vowel filler plateaus (>= 520ms steady smoothed F0 & <5dB energy spread)
         var fillerStretches = 0
         var runFrames = 0
-        var runStartPitch = 0.0
+        var runPitchSum = 0.0
+        var runMinDb = 0.0
+        var runMaxDb = -99.0
         for (f in firstVoicedIdx..lastVoicedIdx) {
-            val p = rawPitches[f]
+            val p = smoothPitchArr[f]
+            val d = smoothDbForFiller[f]
             if (p > 0.0) {
                 if (runFrames == 0) {
-                    runStartPitch = p
+                    runPitchSum = p
+                    runMinDb = d
+                    runMaxDb = d
                     runFrames = 1
-                } else if (abs(p - runStartPitch) <= 4.8) {
-                    runFrames++
                 } else {
-                    if (runFrames * frameMs >= 550.0) fillerStretches++
-                    runStartPitch = p
-                    runFrames = 1
+                    val runMean = runPitchSum / runFrames
+                    val nextMin = minOf(runMinDb, d)
+                    val nextMax = maxOf(runMaxDb, d)
+                    if (abs(p - runMean) <= 5.5 && (nextMax - nextMin) <= 5.5) {
+                        runPitchSum += p
+                        runMinDb = nextMin
+                        runMaxDb = nextMax
+                        runFrames++
+                    } else {
+                        if (runFrames * frameMs >= 520.0) fillerStretches++
+                        runPitchSum = p
+                        runMinDb = d
+                        runMaxDb = d
+                        runFrames = 1
+                    }
                 }
             } else {
-                if (runFrames * frameMs >= 550.0) fillerStretches++
+                if (runFrames * frameMs >= 520.0) fillerStretches++
                 runFrames = 0
             }
         }
-        if (runFrames * frameMs >= 550.0) fillerStretches++
+        if (runFrames * frameMs >= 520.0) fillerStretches++
 
         // Detect micro-stumbles ("terbata-bata"): short speech fragments (120..550ms) interrupted by 450..2200ms stalls
         var stumbleCount = 0
@@ -284,7 +314,7 @@ object OralDspAnalyzer {
             }
         }
         val activeTimeForSps = activeSpeechSec.coerceAtLeast(0.8)
-        val sps = if (syllablePeaks == 0) 2.2f else (syllablePeaks.toDouble() / activeTimeForSps).toFloat().coerceIn(0.8f, 8.0f)
+        val sps = (syllablePeaks.coerceAtLeast(1).toDouble() / activeTimeForSps).toFloat().coerceIn(0.6f, 8.0f)
 
         // 3-part structural contour strictly across active utterance [firstVoicedIdx..lastVoicedIdx]
         val q1End = firstVoicedIdx + (activeSpanFrames * 0.24).toInt().coerceAtLeast(1)

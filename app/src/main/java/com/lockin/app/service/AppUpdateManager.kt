@@ -93,6 +93,9 @@ class AppUpdateManager(
                 if (resp.code == 404) {
                     return@runCatching null
                 }
+                if (resp.code == 403 || resp.code == 429) {
+                    error("Batas akses API GitHub tercapai sementara (HTTP ${resp.code}). Coba lagi beberapa menit lagi.")
+                }
                 if (!resp.isSuccessful) {
                     error("GitHub merespons HTTP ${resp.code}.")
                 }
@@ -197,25 +200,28 @@ class AppUpdateManager(
                 error("File APK korup atau tidak lengkap. Pemasangan dibatalkan.")
             }
 
-            // 2. Verify SHA-256 checksum against release checksums.txt if published
+            // 2. Verify SHA-256 checksum against release checksums.txt (fail closed: never install unverified APK)
             val computedSha = digest.digest().joinToString("") { "%02x".format(it) }
-            if (!info.checksumsUrl.isNullOrBlank()) {
-                val checksumReq = Request.Builder()
-                    .url(info.checksumsUrl)
-                    .header("User-Agent", "LockIn-OS/${BuildConfig.VERSION_NAME}")
-                    .build()
-                val checksumText = http.newCall(checksumReq).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        partFile.delete()
-                        error("Gagal mengunduh checksums.txt (HTTP ${resp.code}).")
-                    }
-                    resp.body?.string().orEmpty()
-                }
-                val expectedSha = parseSha256ForAsset(checksumText, info.apkName)
-                if (expectedSha == null || !expectedSha.equals(computedSha, ignoreCase = true)) {
+            val checksumsUrl = info.checksumsUrl
+            if (checksumsUrl.isNullOrBlank()) {
+                partFile.delete()
+                error("Rilis ini tidak menyertakan checksums.txt. Pemasangan dibatalkan demi keamanan data.")
+            }
+            val checksumReq = Request.Builder()
+                .url(checksumsUrl)
+                .header("User-Agent", "LockIn-OS/${BuildConfig.VERSION_NAME}")
+                .build()
+            val checksumText = http.newCall(checksumReq).execute().use { resp ->
+                if (!resp.isSuccessful) {
                     partFile.delete()
-                    error("Verifikasi SHA-256 tidak cocok! Pemasangan dibatalkan demi integritas data.")
+                    error("Gagal mengunduh checksums.txt (HTTP ${resp.code}).")
                 }
+                resp.body?.string().orEmpty()
+            }
+            val expectedSha = parseSha256ForAsset(checksumText, info.apkName)
+            if (expectedSha == null || !expectedSha.equals(computedSha, ignoreCase = true)) {
+                partFile.delete()
+                error("Verifikasi SHA-256 tidak cocok! Pemasangan dibatalkan demi integritas data.")
             }
 
             if (!partFile.renameTo(finalFile)) {
@@ -246,10 +252,32 @@ class AppUpdateManager(
                 epoch = snapshot.exportedAtEpoch,
                 note = "Auto-backup pra-update v${BuildConfig.VERSION_NAME} ($totalRecords item)"
             )
+            prefs.setPendingUpdateInstall(info.tagName, finalFile.absolutePath)
 
             onProgress(100)
             finalFile
         }
+    }
+
+    suspend fun cleanupStaleCachedUpdates(currentVersion: String = BuildConfig.VERSION_NAME) = withContext(Dispatchers.IO) {
+        val settings = runCatching { prefs.getCurrentSettings() }.getOrNull()
+        val pendingTag = settings?.pendingUpdateTag.orEmpty()
+        val pendingPath = settings?.pendingUpdateApkPath.orEmpty()
+        val pendingStillNewer = pendingTag.isNotBlank() && isNewerVersion(pendingTag, currentVersion)
+        if (!pendingStillNewer) {
+            if (pendingTag.isNotBlank() || pendingPath.isNotBlank()) {
+                runCatching { prefs.setPendingUpdateInstall("", "") }
+            }
+            val updatesDir = File(context.cacheDir, "updates")
+            updatesDir.listFiles()?.forEach { runCatching { it.delete() } }
+        }
+    }
+
+    fun findVerifiedPendingApk(info: AppUpdateInfo, persistedTag: String, persistedPath: String): File? {
+        if (!persistedTag.equals(info.tagName, ignoreCase = true) || persistedPath.isBlank()) return null
+        val file = File(persistedPath)
+        val safeName = info.apkName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return if (file.exists() && file.name == safeName && file.length() >= 1_000_000L) file else null
     }
 
     fun canRequestPackageInstalls(): Boolean = context.packageManager.canRequestPackageInstalls()
@@ -295,7 +323,14 @@ class AppUpdateManager(
             for (i in 0 until 3) {
                 if (remote[i] != current[i]) return remote[i] > current[i]
             }
-            return false
+            val remotePre = remoteTag.trim().removePrefix("v").removePrefix("V").substringBefore("+")
+                .substringAfter("-", missingDelimiterValue = "").trim()
+            val currentPre = currentVersion.trim().removePrefix("v").removePrefix("V").substringBefore("+")
+                .substringAfter("-", missingDelimiterValue = "").trim()
+            // Stable release (empty pre-release) is always newer than pre-release of the same X.Y.Z
+            if (remotePre.isEmpty() && currentPre.isNotEmpty()) return true
+            if (remotePre.isNotEmpty() && currentPre.isEmpty()) return false
+            return remotePre > currentPre
         }
 
         fun parseSha256ForAsset(checksumsText: String, assetName: String): String? {

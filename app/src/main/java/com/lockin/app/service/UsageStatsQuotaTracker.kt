@@ -39,25 +39,45 @@ object UsageStatsQuotaTracker {
             .toEpochMilli()
         val end = System.currentTimeMillis().coerceAtLeast(start + 1L)
 
-        // Exact event-based same-day foreground aggregation prevents stale pre-midnight INTERVAL_DAILY bucket spillover
+        // Exact multi-activity foreground aggregation (prevents ActivityA.STOPPED from erasing ActivityB.RESUMED)
+        // and recovers sessions spanning across 00:00 WIB midnight
         val events = runCatching { usm.queryEvents(start, end) }.getOrNull() ?: return emptyMap()
-        val activeStart = mutableMapOf<String, Long>()
+        val activeActivities = mutableMapOf<String, MutableSet<String>>()
+        val pkgSessionStart = mutableMapOf<String, Long>()
+        val seenPkg = mutableSetOf<String>()
         val totalMs = mutableMapOf<String, Long>()
         val ev = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(ev)
             val pkg = ev.packageName ?: continue
+            val cls = ev.className ?: "_default"
             when (ev.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> activeStart[pkg] = ev.timeStamp
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    seenPkg.add(pkg)
+                    val set = activeActivities.getOrPut(pkg) { mutableSetOf() }
+                    if (set.isEmpty()) {
+                        pkgSessionStart[pkg] = ev.timeStamp
+                    }
+                    set.add(cls)
+                }
                 UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
-                    val s = activeStart.remove(pkg)
-                    if (s != null && ev.timeStamp > s) {
-                        totalMs[pkg] = (totalMs[pkg] ?: 0L) + (ev.timeStamp - s)
+                    val set = activeActivities[pkg]
+                    if (set != null && set.remove(cls)) {
+                        if (set.isEmpty()) {
+                            val s = pkgSessionStart.remove(pkg)
+                            if (s != null && ev.timeStamp > s) {
+                                totalMs[pkg] = (totalMs[pkg] ?: 0L) + (ev.timeStamp - s)
+                            }
+                        }
+                    } else if (pkg !in seenPkg && ev.timeStamp > start) {
+                        // Session was already open before midnight 00:00 WIB
+                        seenPkg.add(pkg)
+                        totalMs[pkg] = (totalMs[pkg] ?: 0L) + (ev.timeStamp - start)
                     }
                 }
             }
         }
-        activeStart.forEach { (pkg, s) ->
+        pkgSessionStart.forEach { (pkg, s) ->
             if (end > s) {
                 totalMs[pkg] = (totalMs[pkg] ?: 0L) + (end - s)
             }

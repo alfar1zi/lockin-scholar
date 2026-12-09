@@ -3,14 +3,19 @@ package com.lockin.app.ui.components
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.RuntimeShader
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,6 +27,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -30,13 +36,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -49,7 +59,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -69,12 +82,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +124,37 @@ fun PhosphorIcon(
 val EmilEaseOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 val EmilEaseInOut = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
 
+@Composable
+fun warmSageSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = LockInColors.SurfacePure,
+    checkedTrackColor = LockInColors.Accent,
+    uncheckedThumbColor = LockInColors.SurfacePure,
+    uncheckedTrackColor = LockInColors.SurfaceAlt,
+    uncheckedBorderColor = LockInColors.Border
+)
+
+@Composable
+fun warmSageSliderColors() = SliderDefaults.colors(
+    thumbColor = LockInColors.Accent,
+    activeTrackColor = LockInColors.Accent,
+    inactiveTrackColor = LockInColors.SurfaceAlt,
+    activeTickColor = LockInColors.SurfacePure,
+    inactiveTickColor = LockInColors.Subtle.copy(alpha = 0.5f)
+)
+
+@Composable
+fun warmSageTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = LockInColors.Accent,
+    unfocusedBorderColor = LockInColors.Hairline,
+    focusedContainerColor = LockInColors.SurfacePure,
+    unfocusedContainerColor = LockInColors.SurfacePure,
+    cursorColor = LockInColors.Accent,
+    focusedLabelColor = LockInColors.Accent,
+    unfocusedLabelColor = LockInColors.Muted,
+    focusedTextColor = LockInColors.Ink,
+    unfocusedTextColor = LockInColors.Ink
+)
+
 /**
  * Calm Pomodoro Progress Ring following Warm Sage & Linen rules:
  * - Slim 7dp rounded-cap stroke over Warm Stone track (#EAECE4 / #272F2A)
@@ -137,19 +182,40 @@ fun OpalFocusOrb(
         label = "pomodoroPhaseRing"
     )
     val animatedProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 260, easing = EmilEaseOut),
+        targetValue = if (isActive) progress.coerceIn(0.015f, 1f) else 0f,
+        animationSpec = tween(durationMillis = 360, easing = EmilEaseOut),
         label = "pomodoroProgress"
     )
     val trackColor = LockInColors.SurfaceAlt
-    val innerSurface = LockInColors.Surface
-    val borderColor = LockInColors.Hairline
+    val haptic = LocalHapticFeedback.current
+    val orbInteraction = remember { MutableInteractionSource() }
+    val orbPressed by orbInteraction.collectIsPressedAsState()
+    val orbScale by animateFloatAsState(
+        targetValue = if (orbPressed && onClick != null) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f),
+        label = "orbPressScale"
+    )
 
     Box(
         modifier = Modifier
             .size(size)
+            .graphicsLayer {
+                scaleX = orbScale
+                scaleY = orbScale
+            }
             .clip(CircleShape)
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = orbInteraction,
+                        indication = null,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick()
+                        }
+                    )
+                } else Modifier
+            ),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -201,15 +267,14 @@ fun OpalFocusOrb(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // Filled glossy Liquid Glass arc (0% when idle so zero sliver at 12 o'clock)
-            val sweep = if (isActive) animatedProgress.coerceAtLeast(0.015f) else 0f
-            if (sweep > 0.005f) {
+            // Filled glossy Liquid Glass arc animates smoothly down to 0% without snapping
+            if (animatedProgress > 0.004f) {
                 drawArc(
                     brush = Brush.sweepGradient(
                         colors = listOf(ringColor, ringColor.copy(alpha = 0.82f), ringColor)
                     ),
                     startAngle = -90f,
-                    sweepAngle = 360f * sweep,
+                    sweepAngle = 360f * animatedProgress,
                     useCenter = false,
                     topLeft = Offset(arcMargin, arcMargin),
                     size = arcSize,
@@ -226,11 +291,17 @@ fun OpalFocusOrb(
             )
             if (centerSub.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = centerSub,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ringColor
-                )
+                AnimatedContent(
+                    targetState = centerSub,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                    label = "orbSubLabel"
+                ) { sub ->
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ringColor
+                    )
+                }
             }
         }
     }
@@ -295,22 +366,33 @@ fun CircularMetricRing(
     centerText: String
 ) {
     val trackColor = LockInColors.SurfaceAlt
+    val animProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 300, easing = EmilEaseOut),
+        label = "metricRingProgress"
+    )
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val sw = strokeWidth.toPx()
+            val inset = sw / 2f
+            val arcSz = Size((this.size.width - sw).coerceAtLeast(1f), (this.size.height - sw).coerceAtLeast(1f))
             drawArc(
                 color = trackColor,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSz,
                 style = Stroke(width = sw, cap = StrokeCap.Round)
             )
-            if (progress > 0.005f) {
+            if (animProgress > 0.005f) {
                 drawArc(
                     color = color,
                     startAngle = -90f,
-                    sweepAngle = 360f * progress.coerceIn(0.02f, 1f),
+                    sweepAngle = 360f * animProgress.coerceIn(0.02f, 1f),
                     useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSz,
                     style = Stroke(width = sw, cap = StrokeCap.Round)
                 )
             }
@@ -570,6 +652,7 @@ fun CalmBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(bottom = navBottom),
             content = content
         )
@@ -587,7 +670,11 @@ fun CalmProgressBar(
     height: Dp = 5.dp,
     modifier: Modifier = Modifier
 ) {
-    val clamped = progress.coerceIn(0f, 1f)
+    val animProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 280, easing = EmilEaseOut),
+        label = "calmProgress"
+    )
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
@@ -596,10 +683,10 @@ fun CalmProgressBar(
             .clip(shape)
             .background(trackColor)
     ) {
-        if (clamped > 0.001f) {
+        if (animProgress > 0.001f) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(clamped)
+                    .fillMaxWidth(animProgress)
                     .fillMaxHeight()
                     .clip(shape)
                     .background(color)
@@ -609,7 +696,7 @@ fun CalmProgressBar(
 }
 
 /**
- * Borderless iOS-style secondary text tab row with crisp active underline,
+ * Borderless iOS-style secondary text tab row with crisp spring-animated underline,
  * preventing stacked double segmented pill boxes inside Focus sub-screens.
  */
 @Composable
@@ -619,6 +706,7 @@ fun QuietSubTabRow(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -626,12 +714,25 @@ fun QuietSubTabRow(
     ) {
         options.forEachIndexed { idx, label ->
             val selected = idx == selectedIndex
+            val textColor by animateColorAsState(
+                targetValue = if (selected) LockInColors.Ink else LockInColors.Subtle,
+                animationSpec = tween(durationMillis = 160, easing = EmilEaseOut),
+                label = "subTabColor"
+            )
+            val underlineW by animateDpAsState(
+                targetValue = if (selected) 24.dp else 0.dp,
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = 480f),
+                label = "subTabUnderline"
+            )
             Column(
                 modifier = Modifier
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { onSelect(idx) }
+                        onClick = {
+                            if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(idx)
+                        }
                     )
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -640,13 +741,13 @@ fun QuietSubTabRow(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) LockInColors.Ink else LockInColors.Subtle,
+                    color = textColor,
                     maxLines = 1
                 )
                 Spacer(Modifier.height(5.dp))
                 Box(
                     modifier = Modifier
-                        .width(if (selected) 22.dp else 0.dp)
+                        .width(underlineW)
                         .height(2.5.dp)
                         .clip(RoundedCornerShape(50))
                         .background(LockInColors.Accent)
@@ -739,12 +840,18 @@ fun BentoTile(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && onClick != null) 0.98f else 1f,
-        animationSpec = tween(durationMillis = 140, easing = EmilEaseOut),
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f),
         label = "tilePressScale"
+    )
+    val elev by animateDpAsState(
+        targetValue = if (pressed && onClick != null) 3.dp else 10.dp,
+        animationSpec = tween(durationMillis = 120, easing = EmilEaseOut),
+        label = "tileElev"
     )
     val topFill = if (containerColor == LockInColors.Surface) Color(0xFFFFFFFF) else containerColor
     val midFill = if (containerColor == LockInColors.Surface) Color(0xFFFAFBF7) else containerColor
@@ -767,7 +874,7 @@ fun BentoTile(
                 scaleY = scale
             }
             .shadow(
-                elevation = if (pressed && onClick != null) 3.dp else 10.dp,
+                elevation = elev,
                 shape = shape,
                 ambientColor = shadowTint,
                 spotColor = shadowTint
@@ -799,7 +906,10 @@ fun BentoTile(
                     Modifier.clickable(
                         interactionSource = interactionSource,
                         indication = null,
-                        onClick = onClick
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick()
+                        }
                     )
                 } else Modifier
             )
@@ -810,7 +920,7 @@ fun BentoTile(
 
 /**
  * Tactile iOS 26 Liquid Glass Primary Button:
- * sculpted Sage vertical depth gradient, colored lift shadow, and overhead specular rim.
+ * sculpted Sage vertical depth gradient, colored lift shadow, spring press & haptic feedback.
  */
 @Composable
 fun LiquidGlassPrimaryButton(
@@ -821,12 +931,18 @@ fun LiquidGlassPrimaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(16.dp)
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = tween(durationMillis = 140, easing = EmilEaseOut),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
         label = "primaryBtnScale"
+    )
+    val elev by animateDpAsState(
+        targetValue = if (!enabled || pressed) 2.dp else 9.dp,
+        animationSpec = tween(durationMillis = 120, easing = EmilEaseOut),
+        label = "primaryBtnElev"
     )
     val topColor by animateColorAsState(
         targetValue = when {
@@ -862,7 +978,7 @@ fun LiquidGlassPrimaryButton(
                 scaleY = scale
             }
             .shadow(
-                elevation = if (!enabled || pressed) 2.dp else 9.dp,
+                elevation = elev,
                 shape = shape,
                 ambientColor = shadowColor,
                 spotColor = shadowColor
@@ -891,7 +1007,10 @@ fun LiquidGlassPrimaryButton(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
             )
             .padding(horizontal = 18.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -901,7 +1020,7 @@ fun LiquidGlassPrimaryButton(
 }
 
 /**
- * Tactile Frosted Warm Stone Secondary Button with soft ceramic gradient and white top meniscus.
+ * Tactile Frosted Warm Stone Secondary Button with soft ceramic gradient, spring press & haptic feedback.
  */
 @Composable
 fun LiquidGlassButton(
@@ -913,12 +1032,18 @@ fun LiquidGlassButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(16.dp)
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = tween(durationMillis = 140, easing = EmilEaseOut),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
         label = "secondaryBtnScale"
+    )
+    val elev by animateDpAsState(
+        targetValue = if (!enabled || pressed) 1.dp else 4.dp,
+        animationSpec = tween(durationMillis = 120, easing = EmilEaseOut),
+        label = "secondaryBtnElev"
     )
     val isDestructiveTint = tint == LockInColors.Urgent
     val fillBrush = if (isDestructiveTint) {
@@ -941,7 +1066,7 @@ fun LiquidGlassButton(
                 alpha = if (enabled) 1f else 0.55f
             }
             .shadow(
-                elevation = if (!enabled || pressed) 1.dp else 4.dp,
+                elevation = elev,
                 shape = shape,
                 ambientColor = Color(0xFF1F2620).copy(alpha = 0.08f),
                 spotColor = Color(0xFF1F2620).copy(alpha = 0.10f)
@@ -953,7 +1078,10 @@ fun LiquidGlassButton(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
             )
             .padding(
                 horizontal = if (compact) 12.dp else 16.dp,
@@ -972,91 +1100,170 @@ fun SegmentedPillBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val evenFit = options.size <= 4
+    val evenFit = options.size <= 4 && options.isNotEmpty()
     val trackShape = RoundedCornerShape(16.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(trackShape)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFFE3E7DD), Color(0xFFECEFE7))
+    val tabShape = RoundedCornerShape(12.dp)
+    val haptic = LocalHapticFeedback.current
+
+    if (evenFit) {
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(trackShape)
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFE3E7DD), Color(0xFFECEFE7))
+                    )
                 )
+                .border(
+                    width = 0.9.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFCDD3C6), Color.White.copy(alpha = 0.85f))
+                    ),
+                    shape = trackShape
+                )
+                .padding(4.dp)
+        ) {
+            val count = options.size
+            val slotW = maxWidth / count
+            val safeIdx = selectedIndex.coerceIn(0, count - 1)
+            val indicatorOffset by animateDpAsState(
+                targetValue = slotW * safeIdx,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 430f),
+                label = "segPillSlide"
             )
-            .border(
-                width = 0.9.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFFCDD3C6), Color.White.copy(alpha = 0.85f))
-                ),
-                shape = trackShape
-            )
-            .padding(4.dp)
-            .then(if (evenFit) Modifier else Modifier.horizontalScroll(rememberScrollState())),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        options.forEachIndexed { idx, label ->
-            val selected = idx == selectedIndex
-            val tabShape = RoundedCornerShape(12.dp)
-            val tabInteraction = remember { MutableInteractionSource() }
-            val tabPressed by tabInteraction.collectIsPressedAsState()
-            val tabScale by animateFloatAsState(
-                targetValue = if (tabPressed) 0.97f else 1f,
-                animationSpec = tween(durationMillis = 120, easing = EmilEaseOut),
-                label = "segTabScale"
-            )
-            val tabText by animateColorAsState(
-                targetValue = if (selected) LockInColors.Ink else LockInColors.Muted,
-                animationSpec = tween(durationMillis = 160, easing = EmilEaseOut),
-                label = "segTabText"
-            )
+            // Spring-sliding Liquid Glass active indicator capsule
             Box(
                 modifier = Modifier
-                    .then(if (evenFit) Modifier.weight(1f) else Modifier)
-                    .defaultMinSize(minHeight = 36.dp)
-                    .graphicsLayer {
-                        scaleX = tabScale
-                        scaleY = tabScale
+                    .offset(x = indicatorOffset)
+                    .width(slotW)
+                    .height(36.dp)
+                    .shadow(
+                        elevation = 4.dp,
+                        shape = tabShape,
+                        ambientColor = Color(0xFF1F2620).copy(alpha = 0.08f),
+                        spotColor = Color(0xFF1F2620).copy(alpha = 0.12f)
+                    )
+                    .clip(tabShape)
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF4F6F0))
+                        )
+                    )
+                    .border(
+                        width = 0.9.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.White, Color(0xFFD5DCD0))
+                        ),
+                        shape = tabShape
+                    )
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                options.forEachIndexed { idx, label ->
+                    val selected = idx == safeIdx
+                    val tabInteraction = remember { MutableInteractionSource() }
+                    val tabPressed by tabInteraction.collectIsPressedAsState()
+                    val tabScale by animateFloatAsState(
+                        targetValue = if (tabPressed) 0.96f else 1f,
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 500f),
+                        label = "segTabScale"
+                    )
+                    val tabText by animateColorAsState(
+                        targetValue = if (selected) LockInColors.Ink else LockInColors.Muted,
+                        animationSpec = tween(durationMillis = 160, easing = EmilEaseOut),
+                        label = "segTabText"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .graphicsLayer {
+                                scaleX = tabScale
+                                scaleY = tabScale
+                            }
+                            .clip(tabShape)
+                            .clickable(
+                                interactionSource = tabInteraction,
+                                indication = null,
+                                onClick = {
+                                    if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelect(idx)
+                                }
+                            )
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = tabText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    .then(
-                        if (selected) {
-                            Modifier
-                                .shadow(
-                                    elevation = 4.dp,
-                                    shape = tabShape,
-                                    ambientColor = Color(0xFF1F2620).copy(alpha = 0.08f),
-                                    spotColor = Color(0xFF1F2620).copy(alpha = 0.12f)
-                                )
-                                .clip(tabShape)
-                                .background(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(Color(0xFFFFFFFF), Color(0xFFF4F6F0))
-                                    )
-                                )
-                                .border(
-                                    width = 0.9.dp,
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(Color.White, Color(0xFFD5DCD0))
-                                    ),
-                                    shape = tabShape
-                                )
-                        } else Modifier.clip(tabShape)
+                }
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(trackShape)
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFE3E7DD), Color(0xFFECEFE7))
                     )
-                    .clickable(
-                        interactionSource = tabInteraction,
-                        indication = null,
-                        onClick = { onSelect(idx) }
-                    )
-                    .padding(horizontal = if (evenFit) 6.dp else 14.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = tabText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
                 )
+                .border(
+                    width = 0.9.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFCDD3C6), Color.White.copy(alpha = 0.85f))
+                    ),
+                    shape = trackShape
+                )
+                .padding(4.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            options.forEachIndexed { idx, label ->
+                val selected = idx == selectedIndex
+                val tabText by animateColorAsState(
+                    targetValue = if (selected) LockInColors.Ink else LockInColors.Muted,
+                    animationSpec = tween(durationMillis = 160, easing = EmilEaseOut),
+                    label = "segTabTextScroll"
+                )
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .then(
+                            if (selected) {
+                                Modifier
+                                    .shadow(4.dp, tabShape)
+                                    .clip(tabShape)
+                                    .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF4F6F0))))
+                                    .border(0.9.dp, Brush.verticalGradient(listOf(Color.White, Color(0xFFD5DCD0))), tabShape)
+                            } else Modifier.clip(tabShape)
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(idx)
+                            }
+                        )
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = tabText,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -1070,7 +1277,12 @@ fun FloatingNavPill(
     modifier: Modifier = Modifier
 ) {
     val dockShape = RoundedCornerShape(50)
-    Row(
+    val pillShape = RoundedCornerShape(50)
+    val haptic = LocalHapticFeedback.current
+    val count = items.size.coerceAtLeast(1)
+    val safeIdx = selectedIndex.coerceIn(0, count - 1)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 10.dp)
@@ -1094,76 +1306,91 @@ fun FloatingNavPill(
                 ),
                 shape = dockShape
             )
-            .padding(horizontal = 7.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 7.dp, vertical = 6.dp)
     ) {
-        items.forEachIndexed { idx, (label, iconRes) ->
-            val selected = idx == selectedIndex
-            val pillShape = RoundedCornerShape(50)
-            val navInteraction = remember { MutableInteractionSource() }
-            val navPressed by navInteraction.collectIsPressedAsState()
-            val navScale by animateFloatAsState(
-                targetValue = if (navPressed) 0.96f else 1f,
-                animationSpec = tween(durationMillis = 120, easing = EmilEaseOut),
-                label = "navItemScale"
-            )
-            val contentTint by animateColorAsState(
-                targetValue = if (selected) LockInColors.AccentHi else LockInColors.Muted,
-                animationSpec = tween(durationMillis = 160, easing = EmilEaseOut),
-                label = "navTint"
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        scaleX = navScale
-                        scaleY = navScale
-                    }
-                    .clip(pillShape)
-                    .then(
-                        if (selected) {
-                            Modifier
-                                .background(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(Color(0xFFEAF3EE), Color(0xFFD6E5DD))
-                                    )
-                                )
-                                .border(
-                                    width = 0.9.dp,
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(Color.White.copy(alpha = 0.90f), LockInColors.Accent.copy(alpha = 0.20f))
-                                    ),
-                                    shape = pillShape
-                                )
-                        } else Modifier
+        val slotW = maxWidth / count
+        val indicatorOffset by animateDpAsState(
+            targetValue = slotW * safeIdx,
+            animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f),
+            label = "dockPillSlide"
+        )
+        // Spring-sliding Liquid Glass selection halo
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(slotW)
+                .fillMaxHeight()
+                .clip(pillShape)
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFEAF3EE), Color(0xFFD6E5DD))
                     )
-                    .clickable(
-                        interactionSource = navInteraction,
-                        indication = null,
-                        onClick = { onSelect(idx) }
+                )
+                .border(
+                    width = 0.9.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.90f), LockInColors.Accent.copy(alpha = 0.20f))
+                    ),
+                    shape = pillShape
+                )
+        )
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { idx, (label, iconRes) ->
+                val selected = idx == safeIdx
+                val navInteraction = remember { MutableInteractionSource() }
+                val navPressed by navInteraction.collectIsPressedAsState()
+                val navScale by animateFloatAsState(
+                    targetValue = if (navPressed) 0.95f else 1f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f),
+                    label = "navItemScale"
+                )
+                val contentTint by animateColorAsState(
+                    targetValue = if (selected) LockInColors.AccentHi else LockInColors.Muted,
+                    animationSpec = tween(durationMillis = 160, easing = EmilEaseOut),
+                    label = "navTint"
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = navScale
+                            scaleY = navScale
+                        }
+                        .clip(pillShape)
+                        .clickable(
+                            interactionSource = navInteraction,
+                            indication = null,
+                            onClick = {
+                                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(idx)
+                            }
+                        )
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    PhosphorIcon(
+                        resId = iconRes,
+                        contentDescription = label,
+                        tint = contentTint,
+                        size = 20.dp
                     )
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                PhosphorIcon(
-                    resId = iconRes,
-                    contentDescription = label,
-                    tint = contentTint,
-                    size = 20.dp
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = contentTint,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = contentTint,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -1254,7 +1481,12 @@ fun PdfViewerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = LockInColors.Bg) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

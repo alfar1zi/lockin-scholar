@@ -48,7 +48,7 @@ object RecommendationEngine {
             .filter { it.category in setOf("LEGAL", "REFERENCE", "MEDICAL", "LANGUAGE") || daysToNearest <= 45 }
             .minByOrNull { it.dueDateEpoch }
 
-        if (urgentDoc != null && daysToNearest <= 50) {
+        if (urgentDoc != null && (daysToNearest <= 21 || (daysToNearest <= 50 && urgentDoc.category == "LEGAL"))) {
             return NextActionRecommendation(
                 title = "Siapkan & Unggah: ${urgentDoc.title}",
                 subtitle = urgentDoc.notes,
@@ -63,9 +63,9 @@ object RecommendationEngine {
             mextEnabled || node.pillar != "JAPANESE"
         }
 
-        // BKT + ZPD Adaptive Priority overrides static order whenever cognitive model has a concrete focus
+        // BKT + ZPD Adaptive Priority always guides study regardless of distant deadline horizon
         val adaptiveTarget = adaptivePlan?.topFocusNode
-        if (adaptiveTarget != null && adaptiveTarget.attemptsCount > 0 && daysToNearest <= 150) {
+        if (adaptiveTarget != null) {
             val matchedNode = activeNodes.firstOrNull { it.id == adaptiveTarget.nodeId }
             if (matchedNode != null) {
                 val mins = when {
@@ -100,7 +100,7 @@ object RecommendationEngine {
             }.thenBy { it.orderIndex })
             .firstOrNull()
 
-        if (nextMathOrOral != null && daysToNearest <= 120) {
+        if (nextMathOrOral != null) {
             val mins = if (nextMathOrOral.pillar == "ENGLISH") 30 else 50
             return NextActionRecommendation(
                 title = nextMathOrOral.title,

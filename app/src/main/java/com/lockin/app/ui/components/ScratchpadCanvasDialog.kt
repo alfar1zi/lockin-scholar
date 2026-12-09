@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -197,8 +198,23 @@ fun ScratchpadCanvasDialog(
                     ) {
                         LiquidGlassButton(
                             onClick = {
-                                analysisResult?.let(onAnalysisComplete)
-                                onDismiss()
+                                if (analysisResult != null) {
+                                    analysisResult?.let(onAnalysisComplete)
+                                    onDismiss()
+                                } else if (strokes.isNotEmpty() && !analyzing) {
+                                    analyzing = true
+                                    val snapshotStrokes = strokes.toList()
+                                    val curErases = erasesCount
+                                    scope.launch {
+                                        val result = analyzeInkWorkflow(snapshotStrokes, curErases)
+                                        analysisResult = result
+                                        onAnalysisComplete(result)
+                                        analyzing = false
+                                        onDismiss()
+                                    }
+                                } else {
+                                    onDismiss()
+                                }
                             },
                             modifier = Modifier.weight(0.36f)
                         ) {
@@ -289,14 +305,31 @@ fun ScratchpadCanvasDialog(
                         }) {
                             if (showGrid) {
                                 val step = 48f
-                                val cols = 50
-                                val rows = 70
+                                val invZoom = (1f / zoom.coerceAtLeast(0.5f))
+                                val leftW = (-pan.x * invZoom) - step
+                                val rightW = ((size.width - pan.x) * invZoom) + step
+                                val topW = (-pan.y * invZoom) - step
+                                val bottomW = ((size.height - pan.y) * invZoom) + step
+                                val minC = (leftW / step).toInt()
+                                val maxC = (rightW / step).toInt()
+                                val minR = (topW / step).toInt()
+                                val maxR = (bottomW / step).toInt()
                                 val dotColor = LockInColors.CanvasDot
-                                for (r in -10..rows) {
+                                val pts = ArrayList<Offset>(((maxR - minR + 1).coerceAtLeast(0) * (maxC - minC + 1).coerceAtLeast(0)).coerceAtMost(1200))
+                                for (r in minR..maxR) {
                                     val y = r * step
-                                    for (c in -10..cols) {
-                                        drawCircle(color = dotColor, radius = 1.6f, center = Offset(c * step, y))
+                                    for (c in minC..maxC) {
+                                        pts.add(Offset(c * step, y))
                                     }
+                                }
+                                if (pts.isNotEmpty()) {
+                                    drawPoints(
+                                        points = pts,
+                                        pointMode = PointMode.Points,
+                                        color = dotColor,
+                                        strokeWidth = 3.2f,
+                                        cap = StrokeCap.Round
+                                    )
                                 }
                             }
 
@@ -384,7 +417,7 @@ fun ScratchpadCanvasDialog(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable {
-                                    if (strokes.isNotEmpty()) erasesCount += 2
+                                    erasesCount = 0
                                     strokes.clear()
                                     analysisResult = null
                                 }

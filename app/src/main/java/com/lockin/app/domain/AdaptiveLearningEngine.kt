@@ -191,11 +191,14 @@ object AdaptiveLearningEngine {
 
         val reviewDue = states.filter { it.needsSpacedReview }
 
-        // Pillar summary scores (only from measured nodes, or 0 if pillar completely untested)
+        // Pillar summary scores: blend measured nodes with conservative 12% baseline for unmeasured nodes
+        // so passing 1 easy diagnostic question never falsely inflates overall readiness to 83%.
         fun pillarAvg(predicate: (SkillMasteryState) -> Boolean): Int {
-            val measured = states.filter { predicate(it) && it.attemptsCount > 0 }
+            val allInPillar = states.filter(predicate)
+            val measured = allInPillar.filter { it.attemptsCount > 0 }
             if (measured.isEmpty()) return 0
-            return measured.map { it.effectiveMasteryPercent }.average().roundToInt()
+            val sum = allInPillar.sumOf { if (it.attemptsCount > 0) it.effectiveMasteryPercent else 12 }
+            return (sum.toDouble() / allInPillar.size).roundToInt()
         }
 
         val mathAvg = pillarAvg { it.pillar == "MATH" }
@@ -208,8 +211,8 @@ object AdaptiveLearningEngine {
             "SPEAKING" to speakAvg,
             "WRITING" to writeAvg
         )
-        val measuredPillars = pillarScores.values.filter { it > 0 }
-        val overall = if (measuredPillars.isEmpty()) 0 else measuredPillars.average().roundToInt()
+        val hasAnyMeasurement = states.any { it.attemptsCount > 0 }
+        val overall = if (!hasAnyMeasurement) 0 else pillarScores.values.average().roundToInt()
 
         val headline = when {
             states.all { it.attemptsCount == 0 } ->
@@ -250,20 +253,41 @@ object AdaptiveLearningEngine {
             return Triple(basePrior, 1.0, false)
         }
 
-        var pL = 0.24
-        var streak = 0
+        var pL = 0.22
+        var spacedStreak = 0
+        var prevEpoch = 0L
+        var hasNonDiagnosticAttempt = false
         for (att in attemptsOldestFirst) {
+            val isDiagnostic = att.difficulty == "DIAGNOSTIC"
+            val isSkipped = att.errorTag == "BELUM_TAHU" || att.errorTag == "KOSONG"
             val isWriting = att.nodeId == "eng_writing_academic" || att.nodeId == "eng_academic_writing"
-            val pGuess = if (isWriting) 0.05 else 0.08
+            if (!isDiagnostic) hasNonDiagnosticAttempt = true
+
+            if (isDiagnostic && isSkipped) {
+                // Skipped diagnostic probe sets cold-start foundation prior without counting as a streak relapse
+                if (!hasNonDiagnosticAttempt) pL = minOf(pL, 0.14)
+                prevEpoch = att.createdAtEpoch
+                continue
+            }
+
+            val pGuess = when {
+                isDiagnostic -> 0.25
+                isWriting -> 0.05
+                else -> 0.08
+            }
             val pSlip = when {
+                isDiagnostic -> 0.12
                 att.errorTag == "SALAH_TANDA" || att.errorTag == "TERBURU_BURU" -> 0.18
                 att.errorTag == "SELISIH_HITUNG" -> 0.15
                 else -> 0.10
             }
             val pLearn = when {
-                att.isCorrect && att.durationSeconds <= 55 && att.scratchpadErases < 3 -> 0.22
-                att.isCorrect -> 0.14
-                else -> 0.07
+                isDiagnostic -> 0.0
+                isSkipped -> 0.0
+                isWriting -> if (att.isCorrect) 0.18 else 0.06
+                att.isCorrect && att.durationSeconds <= 55 && att.scratchpadErases < 3 -> 0.20
+                att.isCorrect -> 0.13
+                else -> 0.03
             }
 
             val pPosterior = if (att.isCorrect) {
@@ -276,22 +300,33 @@ object AdaptiveLearningEngine {
                 if (den > 1e-9) num / den else pL
             }
 
-            // Writing scores carry granular 0-100 signal: blend lightly with BKT posterior
             val updated = pPosterior + (1.0 - pPosterior) * pLearn
-            pL = if (isWriting && att.scratchpadStrokes in 15..100) {
-                (updated * 0.65 + (att.scratchpadStrokes / 100.0) * 0.35).coerceIn(0.08, 0.98)
-            } else {
-                updated.coerceIn(0.05, 0.98)
+            pL = when {
+                isWriting && att.scratchpadStrokes in 15..100 ->
+                    (updated * 0.55 + (att.scratchpadStrokes / 100.0) * 0.45).coerceIn(0.08, 0.98)
+                isDiagnostic && !hasNonDiagnosticAttempt ->
+                    // Single diagnostic probe calibrates into SIAP PUSH (<= 56%), never instant KUAT (83%)
+                    updated.coerceIn(0.10, 0.56)
+                else -> updated.coerceIn(0.05, 0.98)
             }
 
-            streak = if (att.isCorrect) streak + 1 else 0
+            if (att.isCorrect) {
+                val dtDays = if (prevEpoch > 0L) (att.createdAtEpoch - prevEpoch) / 86_400_000.0 else 1.0
+                if (dtDays >= 0.5 || spacedStreak == 0) {
+                    spacedStreak = (spacedStreak + 1).coerceAtMost(6)
+                }
+            } else if (!isDiagnostic) {
+                spacedStreak = (spacedStreak - 2).coerceAtLeast(0)
+            }
+            prevEpoch = att.createdAtEpoch
         }
 
         val lastEpoch = attemptsOldestFirst.last().createdAtEpoch
         val daysSince = ((nowEpoch - lastEpoch).coerceAtLeast(0L) / 86_400_000.0)
-        val stabilityDays = (2.2 * 1.85.pow(streak.coerceAtMost(6))).coerceIn(1.5, 45.0)
+        val stabilityDays = (2.2 * 1.85.pow(spacedStreak.coerceAtMost(6))).coerceIn(1.8, 45.0)
         val retrievability = exp(-daysSince / stabilityDays).coerceIn(0.25, 1.0)
-        val due = daysSince >= stabilityDays * 0.75 && pL >= 0.45
+        // Flag Spaced Review once retrievability drops below ~75% (daysSince >= 0.29 * S)
+        val due = daysSince >= stabilityDays * 0.29 && pL >= 0.45 && hasNonDiagnosticAttempt
         return Triple(pL, retrievability, due)
     }
 
@@ -300,12 +335,20 @@ object AdaptiveLearningEngine {
         recsOldestFirst: List<OralDrillRecordingEntity>
     ): Triple<Double, Double, Boolean> {
         if (recsOldestFirst.isEmpty()) return Triple(0.20, 1.0, false)
-        var pL = 0.25
-        var streak = 0
+        var pL = 0.24
+        var spacedStreak = 0
+        var prevEpoch = 0L
+        var hasRealRecording = false
         for (rec in recsOldestFirst) {
-            val goodSession = rec.selfRating == "SMOOTH" || (rec.pausesOver5Sec == 0 && rec.structureScore >= 65)
+            val isDiagSeed = rec.filePath.isBlank() && rec.id.startsWith("diag_")
+            if (!isDiagSeed) hasRealRecording = true
+            val goodSession = if (rec.overallScore > 0) {
+                rec.overallScore >= 68 && rec.pausesOver5Sec == 0
+            } else {
+                rec.selfRating == "SMOOTH" || (rec.pausesOver5Sec == 0 && rec.structureScore >= 65)
+            }
             val pSlip = 0.14
-            val pGuess = 0.08
+            val pGuess = if (isDiagSeed) 0.26 else 0.08
             val pPosterior = if (goodSession) {
                 val num = pL * (1.0 - pSlip)
                 num / (num + (1.0 - pL) * pGuess)
@@ -313,15 +356,26 @@ object AdaptiveLearningEngine {
                 val num = pL * pSlip
                 num / (num + (1.0 - pL) * (1.0 - pGuess))
             }
-            val pLearn = if (goodSession) 0.20 else 0.08
-            pL = (pPosterior + (1.0 - pPosterior) * pLearn).coerceIn(0.08, 0.96)
-            streak = if (goodSession) streak + 1 else 0
+            val pLearn = if (isDiagSeed) 0.0 else if (goodSession) 0.18 else 0.04
+            val updated = pPosterior + (1.0 - pPosterior) * pLearn
+            pL = if (isDiagSeed && !hasRealRecording) {
+                updated.coerceIn(0.14, 0.56)
+            } else {
+                updated.coerceIn(0.08, 0.96)
+            }
+            if (goodSession) {
+                val dtDays = if (prevEpoch > 0L) (rec.createdAtEpoch - prevEpoch) / 86_400_000.0 else 1.0
+                if (dtDays >= 0.5 || spacedStreak == 0) spacedStreak = (spacedStreak + 1).coerceAtMost(6)
+            } else if (!isDiagSeed) {
+                spacedStreak = (spacedStreak - 2).coerceAtLeast(0)
+            }
+            prevEpoch = rec.createdAtEpoch
         }
         val lastEpoch = recsOldestFirst.last().createdAtEpoch
         val daysSince = ((nowEpoch - lastEpoch).coerceAtLeast(0L) / 86_400_000.0)
-        val stabilityDays = (2.0 * 1.75.pow(streak.coerceAtMost(6))).coerceIn(1.5, 35.0)
+        val stabilityDays = (2.0 * 1.75.pow(spacedStreak.coerceAtMost(6))).coerceIn(1.6, 35.0)
         val retrievability = exp(-daysSince / stabilityDays).coerceIn(0.25, 1.0)
-        val due = daysSince >= stabilityDays * 0.75 && pL >= 0.45
+        val due = daysSince >= stabilityDays * 0.29 && pL >= 0.45 && hasRealRecording
         return Triple(pL, retrievability, due)
     }
 }

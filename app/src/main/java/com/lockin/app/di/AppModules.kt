@@ -38,7 +38,7 @@ val appModule = module {
             .build()
     }
     single { LockInPreferences(androidContext()) }
-    single { DatabaseInitializer(androidContext(), get(), get()) }
+    single { DatabaseInitializer(androidContext(), get(), get(), get()) }
     single {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)

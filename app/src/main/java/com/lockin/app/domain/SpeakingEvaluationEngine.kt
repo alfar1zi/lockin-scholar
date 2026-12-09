@@ -53,11 +53,13 @@ object SpeakingEvaluationEngine {
         dsp: OralDspMetrics,
         promptText: String = "",
         transcript: String = "",
-        durationSeconds: Int = dsp.activeSpeechSeconds.roundToInt().coerceAtLeast(1)
+        durationSeconds: Int = dsp.activeSpeechSeconds.roundToInt().coerceAtLeast(1),
+        expectedNumericAnswer: Double? = null,
+        solutionSteps: List<String> = emptyList()
     ): SpeakingFullAudit {
         val cleanTx = transcript.trim()
         val lowerTx = cleanTx.lowercase()
-        val txWords = if (cleanTx.isBlank()) emptyList() else Regex("[a-zA-Z']+").findAll(lowerTx).map { it.value }.toList()
+        val txWords = if (cleanTx.isBlank()) emptyList() else Regex("[a-zA-Z0-9']+").findAll(lowerTx).map { it.value }.toList()
         val txWordCount = txWords.size
 
         val foundFillers = if (txWordCount == 0) emptyList() else {
@@ -76,13 +78,28 @@ object SpeakingEvaluationEngine {
 
         val promptKeywords = Regex("[a-zA-Z]{4,}").findAll(promptText.lowercase())
             .map { it.value }
-            .filter { it !in setOf("that", "this", "with", "from", "what", "your", "have", "about", "into", "explain", "describe", "should", "untuk", "dengan", "yang", "dari", "pada", "hitung", "tentukan", "jelaskan") }
+            .filter { it !in setOf("that", "this", "with", "from", "what", "your", "have", "about", "into", "explain", "describe", "should", "solve", "find", "calculate", "compute", "determine", "untuk", "dengan", "yang", "dari", "pada", "hitung", "tentukan", "jelaskan") }
             .distinct()
             .take(10)
             .toList()
         val matchedKeywords = if (txWordCount == 0) emptyList() else {
-            promptKeywords.filter { kw -> lowerTx.contains(kw) }
+            promptKeywords.filter { kw -> Regex("\\b${Regex.escape(kw)}\\w*\\b").containsMatchIn(lowerTx) }
         }
+
+        // Verify Oral Math final answer or key step alignment when transcript & expectedNumericAnswer are provided
+        val oralMathAnswerChecked = expectedNumericAnswer != null && txWordCount > 0
+        val oralMathAnswerMatched = if (expectedNumericAnswer != null && txWordCount > 0) {
+            val normalizedTx = AnswerEvaluator.spokenMathToSymbolic(cleanTx)
+            val parsedTail = AnswerEvaluator.parseMathNumber(cleanTx)
+            val tailMatches = parsedTail != null && kotlin.math.abs(parsedTail - expectedNumericAnswer) <= maxOf(0.05, kotlin.math.abs(expectedNumericAnswer) * 0.02)
+            val anyNumberMatches = Regex("-?\\d+(?:\\.\\d+)?(?:/\\d+)?").findAll(normalizedTx).any { m ->
+                val v = AnswerEvaluator.parseMathNumber(m.value)
+                v != null && kotlin.math.abs(v - expectedNumericAnswer) <= maxOf(0.05, kotlin.math.abs(expectedNumericAnswer) * 0.02)
+            }
+            val stepTokens = solutionSteps.flatMap { Regex("[a-zA-Z]{4,}").findAll(it.lowercase()).map { m -> m.value }.toList() }.distinct()
+            val stepHit = stepTokens.any { tok -> Regex("\\b${Regex.escape(tok)}\\w*\\b").containsMatchIn(lowerTx) }
+            tailMatches || anyNumberMatches || (stepHit && matchedKeywords.isNotEmpty())
+        } else true
 
         val snrDb = (dsp.peakRmsDb - dsp.noiseFloorDb).coerceAtLeast(0.0)
         val totalFillersAndStumbles = dsp.fillerStretchCount + dsp.stumbleCount + totalTxFillers
@@ -247,26 +264,32 @@ object SpeakingEvaluationEngine {
                 )
             )
 
-            // 8. Discourse Content & English Transition Markers
+            // 8. Discourse Content, Topic Relevance & Oral Math Verification
             val discourseStatus = when {
                 txWordCount == 0 -> "CUKUP"
-                foundTransitions.size >= 2 && (promptKeywords.isEmpty() || matchedKeywords.isNotEmpty()) -> "KUAT"
-                foundTransitions.isEmpty() || txWordCount < 18 -> "KURANG"
+                oralMathAnswerChecked && !oralMathAnswerMatched -> "KURANG"
+                foundTransitions.size >= 2 && ((oralMathAnswerChecked && oralMathAnswerMatched) || promptKeywords.isEmpty() || matchedKeywords.isNotEmpty()) -> "KUAT"
+                foundTransitions.isEmpty() || txWordCount < 18 || (!oralMathAnswerChecked && promptKeywords.isNotEmpty() && matchedKeywords.isEmpty()) -> "KURANG"
                 else -> "CUKUP"
             }
             add(
                 SpeakingSubSkillDiagnosis(
                     code = "SPK_DISCOURSE",
-                    title = "Isi & Penanda Transisi Inggris",
+                    title = "Isi, Relevansi & Penanda Transisi",
                     status = discourseStatus,
                     metricLabel = if (txWordCount == 0) "Audio saja (ASR opsional)" else "$txWordCount kata · ${foundTransitions.size} transisi",
                     diagnosis = when {
                         txWordCount == 0 -> "Dinilai dari akustik WAV. Aktifkan 'Uji Transkrip Inggris (ASR)' untuk audit isi kata, filler verbal, dan relevansi topik."
+                        oralMathAnswerChecked && !oralMathAnswerMatched -> "Hasil akhir atau langkah kunci matematika belum terdengar cocok di transkrip lisan ($txWordCount kata)."
                         foundTransitions.isEmpty() -> "Belum terdeteksi penanda struktur Inggris (First, Because, However, Therefore) dalam ucapanmu."
                         matchedKeywords.isEmpty() && promptKeywords.isNotEmpty() -> "Kata kunci inti soal belum terdengar jelas di transkrip ($txWordCount kata)."
-                        else -> "Transkrip memuat ${foundTransitions.size} transisi (${foundTransitions.take(3).joinToString()}) dan kata kunci relevan."
+                        else -> "Transkrip memuat ${foundTransitions.size} transisi (${foundTransitions.take(3).joinToString()}) dan isi relevan dengan soal."
                     },
-                    howToFix = "Masukkan minimal 2 penanda arah: 'Firstly... Because... Therefore...' serta sebutkan istilah teknis inti soal."
+                    howToFix = if (oralMathAnswerChecked && !oralMathAnswerMatched) {
+                        "Sebutkan langkah substitusi dan hasil akhir angka dengan jelas dalam bahasa Inggris (mis. 'Therefore, the final value is...')."
+                    } else {
+                        "Masukkan minimal 2 penanda arah: 'Firstly... Because... Therefore...' serta sebutkan istilah teknis inti soal."
+                    }
                 )
             )
         }

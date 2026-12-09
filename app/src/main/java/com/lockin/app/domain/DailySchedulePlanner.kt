@@ -37,7 +37,8 @@ object DailySchedulePlanner {
             else if (block.category == "PHYSICS") masteryNodes.firstOrNull { it.pillar == "PHYSICS" }
             else null
 
-        val linkedProj = projects.firstOrNull { it.id == block.linkedId || (block.category == "PROJECT" && it.status == "ACTIVE") }
+        val linkedProj = projects.firstOrNull { it.id == block.linkedId }
+            ?: if (block.category == "PROJECT") projects.firstOrNull { it.status == "ACTIVE" } else null
 
         if (block.category == "DIAGNOSTIC") {
             return TimelineBlockDetail(
@@ -211,7 +212,9 @@ object DailySchedulePlanner {
             .sortedBy { it.startMinuteOfDay }
             .map { gateBlock(it) }
 
-        val baseList = if (sortedExisting.size >= 3) {
+        // Respect user's explicit schedule choices when existing rows exist for this day;
+        // only synthesize default blocks when the day has zero rows in DB.
+        val baseList = if (existingForDay.isNotEmpty()) {
             sortedExisting
         } else {
             val recommendedDefaults = listOf(

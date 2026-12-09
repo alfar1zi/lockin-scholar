@@ -101,16 +101,29 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0: Timer, 1: Speaking, 2: Soal, 3: Writing
     var pomodoroPhaseIdx by rememberSaveable { mutableIntStateOf(0) }
+    var completedFocusCycles by rememberSaveable { mutableIntStateOf(0) }
     var selectedMinutes by rememberSaveable { mutableIntStateOf(50) }
     var selectedCategory by rememberSaveable { mutableStateOf("MATH") }
     var selectedTargetId by rememberSaveable { mutableStateOf("math_b1_algebra") }
     var selectedTargetTitle by rememberSaveable { mutableStateOf("Blok 1: Aljabar & Persamaan") }
     var showTargetPickerSheet by remember { mutableStateOf(false) }
 
+    val focusNavReq by vm.focusNavRequest.collectAsState()
+    val oralMeter by vm.oralMeterFlow.collectAsState()
+    val lastPracticeEval by vm.lastPracticeEval.collectAsState()
+
     LaunchedEffect(state.timer.justFinishedPhase) {
-        if (state.timer.justFinishedPhase == "DEEP_WORK" || state.timer.justFinishedPhase == "ORAL_MATH") {
-            pomodoroPhaseIdx = 1
+        val finished = state.timer.justFinishedPhase ?: return@LaunchedEffect
+        when (finished) {
+            "DEEP_WORK", "ORAL_MATH" -> {
+                completedFocusCycles += 1
+                pomodoroPhaseIdx = if (completedFocusCycles % 3 == 0) 2 else 1
+            }
+            "SHORT_BREAK", "LONG_BREAK" -> {
+                pomodoroPhaseIdx = 0
+            }
         }
+        vm.consumeFinishedTimerPhase()
     }
 
     // Speaking Lab state
@@ -132,24 +145,42 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     var inspectedRecording by remember { mutableStateOf<OralDrillRecordingEntity?>(null) }
     val transcriptState by vm.speechTranscript.collectAsState()
     val lastSpeakingAudit by vm.lastSpeakingAudit.collectAsState()
-    val isRecording = state.oralMeter.isRecording
+    val isRecording = oralMeter.isRecording
     var playingId by remember { mutableStateOf<String?>(null) }
 
     // Practice Quiz state
     var quizNodeId by rememberSaveable { mutableStateOf("ADAPTIVE") }
-    var currentQuiz by remember(quizNodeId) {
+    var quizNonce by remember { mutableIntStateOf(0) }
+    var currentQuiz by remember(quizNodeId, quizNonce) {
         val target = if (quizNodeId == "ADAPTIVE") null else quizNodeId
         mutableStateOf(PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, target))
     }
-    var quizStartedAtMs by remember(currentQuiz.id) { mutableLongStateOf(System.currentTimeMillis()) }
-    var elapsedQuizSec by remember(currentQuiz.id) { mutableIntStateOf(0) }
+    var quizStartedAtMs by remember(currentQuiz.id, quizNonce) { mutableLongStateOf(System.currentTimeMillis()) }
+    var elapsedQuizSec by remember(currentQuiz.id, quizNonce) { mutableIntStateOf(0) }
     var quizAnswerInput by remember { mutableStateOf("") }
     var showSolutionSheet by remember { mutableStateOf(false) }
     var showHintSheet by remember { mutableStateOf(false) }
     var showQuizTopicSheet by remember { mutableStateOf(false) }
-    var lastAnswerCorrect by remember(currentQuiz.id) { mutableStateOf<Boolean?>(null) }
-    var hintLevel by remember(currentQuiz.id) { mutableIntStateOf(0) }
-    var lastCanvasResult by remember(currentQuiz.id) { mutableStateOf<ScratchpadAnalysisResult?>(null) }
+    var lastAnswerCorrect by remember(currentQuiz.id, quizNonce) { mutableStateOf<Boolean?>(null) }
+    var hintLevel by remember(currentQuiz.id, quizNonce) { mutableIntStateOf(if (isBeginnerStage) 1 else 0) }
+    var lastCanvasResult by remember(currentQuiz.id, quizNonce) { mutableStateOf<ScratchpadAnalysisResult?>(null) }
+
+    // Apply incoming deep-link navigation requests from Today or Mastery
+    LaunchedEffect(focusNavReq?.nonce) {
+        val req = focusNavReq ?: return@LaunchedEffect
+        selectedTab = req.subTab.coerceIn(0, 3)
+        req.oralMode?.let { oralMode = it.coerceIn(0, 2) }
+        if (!req.nodeId.isNullOrBlank()) {
+            selectedTargetId = req.nodeId
+            if (req.subTab == 2) {
+                quizNodeId = req.nodeId
+                quizNonce++
+            }
+        }
+        if (!req.targetTitle.isNullOrBlank()) selectedTargetTitle = req.targetTitle
+        if (!req.category.isNullOrBlank()) selectedCategory = req.category
+        vm.clearFocusNavigation()
+    }
 
     // Academic Writing Lab state
     var writingTrackIdx by rememberSaveable { mutableIntStateOf(0) }
@@ -183,8 +214,9 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
         else -> ANTI_FILLER_BRIDGES
     }
 
-    LaunchedEffect(selectedTab, currentQuiz.id) {
+    LaunchedEffect(selectedTab, currentQuiz.id, quizNonce) {
         if (selectedTab == 2) {
+            quizStartedAtMs = System.currentTimeMillis() - (elapsedQuizSec * 1000L)
             while (true) {
                 elapsedQuizSec = ((System.currentTimeMillis() - quizStartedAtMs) / 1000L).toInt().coerceAtLeast(0)
                 kotlinx.coroutines.delay(1000L)
@@ -192,17 +224,48 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
         }
     }
 
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 3) {
+            writingStartedAtMs = System.currentTimeMillis()
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             vm.stopOralPlayback()
             vm.stopEnglishTranscript()
+            if (vm.oralMeterFlow.value.isRecording) {
+                vm.discardOralRecording()
+            }
         }
     }
 
-    val micPermLauncher = rememberLauncherForActivityResult(
+    val recordMicPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) vm.startOralRecording()
+        if (granted) {
+            vm.startOralRecording()
+        } else {
+            val appInfo = android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:${context.packageName}")
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(appInfo) }
+        }
+    }
+
+    val asrMicPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            vm.startEnglishTranscript()
+        } else {
+            val appInfo = android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:${context.packageName}")
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(appInfo) }
+        }
     }
 
     LazyColumn(
@@ -371,7 +434,12 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                 QuietSubTabRow(
                     options = listOf("Oral STEM", "IELTS", "Interview"),
                     selectedIndex = oralMode,
-                    onSelect = { oralMode = it }
+                    onSelect = {
+                        if (it != oralMode) {
+                            vm.clearEnglishTranscript()
+                            oralMode = it
+                        }
+                    }
                 )
             }
 
@@ -408,6 +476,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 label = "Acak",
                                 active = false,
                                 onClick = {
+                                    vm.clearEnglishTranscript()
                                     when (oralMode) {
                                         0 -> {
                                             val stemIds = listOf(
@@ -431,13 +500,14 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             )
                         }
 
-                        // Live Recording Waveform + Anti-Hmm Rescue Cue ONLY while recording
+                        // Live Recording Waveform + Rotating Anti-Hmm Rescue Cue ONLY while recording
                         if (isRecording) {
                             AnimatedVisibility(
-                                visible = state.oralMeter.currentSilenceSec >= 2.0,
+                                visible = oralMeter.isStallRescueActive || oralMeter.currentSilenceSec >= 2.0,
                                 enter = fadeIn(tween(180, easing = EmilEaseOut)) + expandVertically(tween(200, easing = EmilEaseOut)),
                                 exit = fadeOut(tween(120, easing = EmilEaseOut)) + shrinkVertically(tween(140, easing = EmilEaseOut))
                             ) {
+                                val rescuePhrase = activeOralBridges[oralMeter.stallCueIndex % activeOralBridges.size]
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -446,7 +516,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                         .padding(12.dp)
                                 ) {
                                     Text(
-                                        text = "Lanjutkan: \"${activeOralBridges.first()}\"",
+                                        text = "Lanjutkan: \"$rescuePhrase\"",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = LockInColors.Ink
                                     )
@@ -458,13 +528,13 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                state.oralMeter.waveformBars.forEach { bar ->
+                                oralMeter.waveformBars.forEach { bar ->
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height((bar * 34).dp.coerceAtLeast(3.dp))
                                             .clip(RoundedCornerShape(3.dp))
-                                            .background(if (state.oralMeter.currentSilenceSec >= 3.5) LockInColors.Urgent else LockInColors.Good)
+                                            .background(if (oralMeter.currentSilenceSec >= 3.5) LockInColors.Urgent else LockInColors.Good)
                                     )
                                 }
                             }
@@ -474,14 +544,14 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${state.oralMeter.elapsedSec}d · ${state.oralMeter.currentRmsDb.toInt()} dB",
+                                    text = "${oralMeter.elapsedSec}d · ${oralMeter.currentRmsDb.toInt()} dB",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = LockInColors.Muted
                                 )
                                 StatusPill(
-                                    text = state.oralMeter.liveSignalLabel,
-                                    fg = if (state.oralMeter.liveSignalLabel == "TERDENGAR ✓") LockInColors.Good else LockInColors.Urgent,
-                                    bg = if (state.oralMeter.liveSignalLabel == "TERDENGAR ✓") LockInColors.GoodBg else LockInColors.UrgentBg
+                                    text = oralMeter.liveSignalLabel,
+                                    fg = if (oralMeter.liveSignalLabel == "TERDENGAR ✓") LockInColors.Good else LockInColors.Urgent,
+                                    bg = if (oralMeter.liveSignalLabel == "TERDENGAR ✓") LockInColors.GoodBg else LockInColors.UrgentBg
                                 )
                             }
                         }
@@ -490,7 +560,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             onClick = {
                                 if (!isRecording) {
                                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                    if (granted) vm.startOralRecording() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    if (granted) vm.startOralRecording() else recordMicPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 } else {
                                     val type = when (oralMode) {
                                         0 -> "ORAL_MATH"
@@ -501,7 +571,9 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                         promptTitle = activeOralPromptText,
                                         promptType = type,
                                         notes = activeOralSubLabel,
-                                        transcript = transcriptState.finalTranscript
+                                        transcript = transcriptState.finalTranscript,
+                                        expectedNumericAnswer = if (oralMode == 0) currentOralMath.expectedNumericAnswer else null,
+                                        solutionSteps = if (oralMode == 0) currentOralMath.solutionSteps else emptyList()
                                     )
                                 }
                             },
@@ -607,11 +679,10 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 label = "Acak",
                                 active = false,
                                 onClick = {
-                                    val target = if (quizNodeId == "ADAPTIVE") null else quizNodeId
-                                    currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, target)
+                                    quizNonce++
                                     quizAnswerInput = ""
                                     lastAnswerCorrect = null
-                                    hintLevel = 0
+                                    hintLevel = if (isBeginnerStage) 1 else 0
                                     lastCanvasResult = null
                                 }
                             )
@@ -735,6 +806,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 onClick = {
                                     val dur = ((System.currentTimeMillis() - writingStartedAtMs) / 1000L).toInt().coerceAtLeast(10)
                                     lastWritingEval = vm.submitAcademicWriting(activeWritingPrompt, writingDraft, dur)
+                                    writingStartedAtMs = System.currentTimeMillis()
                                     showWritingAuditSheet = true
                                 },
                                 enabled = writingDraft.isNotBlank(),
@@ -776,22 +848,24 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
             ) {
                 Text("Pilih Target Sesi", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
                 val cats = listOf("MATH", "PHYSICS", "ENGLISH", "PROJECT")
+                var pickerCategory by remember { mutableStateOf(selectedCategory) }
                 SegmentedPillBar(
                     options = listOf("Math", "Fisika", "Inggris", "Proyek"),
-                    selectedIndex = cats.indexOf(selectedCategory).coerceAtLeast(0),
-                    onSelect = { idx -> selectedCategory = cats[idx] }
+                    selectedIndex = cats.indexOf(pickerCategory).coerceAtLeast(0),
+                    onSelect = { idx -> pickerCategory = cats[idx] }
                 )
                 LazyColumn(
                     modifier = Modifier.height(280.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (selectedCategory == "PROJECT") {
+                    if (pickerCategory == "PROJECT") {
                         items(state.projects, key = { it.id }) { p ->
                             IosDisclosureRow(
                                 title = p.title,
                                 value = "${p.loggedMinutes}m",
                                 leadingDotColor = LockInColors.ShortBreak,
                                 onClick = {
+                                    selectedCategory = "PROJECT"
                                     selectedTargetId = p.id
                                     selectedTargetTitle = p.title
                                     showTargetPickerSheet = false
@@ -799,13 +873,14 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             )
                         }
                     } else {
-                        val list = state.masteryNodes.filter { it.pillar == selectedCategory }
+                        val list = state.masteryNodes.filter { it.pillar == pickerCategory }
                         items(list, key = { it.id }) { n ->
                             IosDisclosureRow(
                                 title = n.title,
                                 value = "${n.completedProblems}/${n.targetProblems}",
                                 leadingDotColor = LockInColors.Accent,
                                 onClick = {
+                                    selectedCategory = pickerCategory
                                     selectedTargetId = n.id
                                     selectedTargetTitle = n.title
                                     showTargetPickerSheet = false
@@ -873,7 +948,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 vm.stopEnglishTranscript()
                             } else {
                                 val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                if (granted) vm.startEnglishTranscript() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                if (granted) vm.startEnglishTranscript() else asrMicPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         },
                         enabled = !isRecording,
@@ -965,7 +1040,11 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     // SHEET 5: Inspected Recording Detail
     inspectedRecording?.let { rec ->
         CalmBottomSheet(
-            onDismissRequest = { inspectedRecording = null }
+            onDismissRequest = {
+                vm.stopOralPlayback()
+                playingId = null
+                inspectedRecording = null
+            }
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -1078,6 +1157,26 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                         )
                     }
                 }
+                lastPracticeEval?.takeIf { lastAnswerCorrect != null }?.let { ev ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (ev.isCorrect) LockInColors.GoodBg else LockInColors.UrgentBg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (ev.errorTag.isNotBlank()) {
+                            Text(
+                                text = "Diagnosis: ${ev.errorTag.replace('_', ' ')}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (ev.isCorrect) LockInColors.Good else LockInColors.Urgent,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Text(ev.diagnosticFeedback, style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                    }
+                }
                 currentQuiz.solutionSteps.forEachIndexed { idx, step ->
                     Text("${idx + 1}. $step", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
                 }
@@ -1098,10 +1197,11 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                     if (lastAnswerCorrect == false) {
                         LiquidGlassButton(
                             onClick = {
-                                currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, currentQuiz.nodeId)
+                                quizNodeId = currentQuiz.nodeId
+                                quizNonce++
                                 quizAnswerInput = ""
                                 lastAnswerCorrect = null
-                                hintLevel = if (isBeginnerStage) 1 else 0
+                                hintLevel = 1
                                 lastCanvasResult = null
                                 showSolutionSheet = false
                             },
@@ -1112,11 +1212,10 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                     }
                     LiquidGlassPrimaryButton(
                         onClick = {
-                            val target = if (quizNodeId == "ADAPTIVE") null else quizNodeId
-                            currentQuiz = PracticeAndPromptGenerator.generateAdaptiveProblem(state.weaknessReport, target)
+                            quizNonce++
                             quizAnswerInput = ""
                             lastAnswerCorrect = null
-                            hintLevel = 0
+                            hintLevel = if (isBeginnerStage) 1 else 0
                             lastCanvasResult = null
                             showSolutionSheet = false
                         },

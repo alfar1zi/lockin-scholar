@@ -33,11 +33,15 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +61,7 @@ import com.lockin.app.ui.components.LiquidGlassPrimaryButton
 import com.lockin.app.ui.components.OpalMineralBadge
 import com.lockin.app.ui.components.PhosphorIcon
 import com.lockin.app.ui.components.StatusPill
+import com.lockin.app.ui.components.warmSageSliderColors
 import com.lockin.app.ui.theme.LockInColors
 
 private fun brandDrawableForPackage(pkg: String): Int? = when {
@@ -111,7 +116,6 @@ fun BlockerSettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(LockInColors.Bg)
             .padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -141,10 +145,10 @@ fun BlockerSettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Izin Sistem Android", style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
                     PermissionRow("1. Usage Access (Kuota harian)", state.permissions.usageAccess) {
-                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
                     PermissionRow("2. Accessibility Service (Wajib untuk blokir)", state.permissions.accessibility) {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
                     if (!state.permissions.accessibility) {
                         Text(
@@ -167,7 +171,7 @@ fun BlockerSettingsScreen(
                     PermissionRow("3. Display Over Other Apps", state.permissions.overlay) {
                         val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
+                        runCatching { context.startActivity(intent) }
                     }
                     LiquidGlassButton(
                         onClick = {
@@ -231,7 +235,13 @@ fun BlockerSettingsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (brandRes != null) {
-                                        Image(painter = painterResource(brandRes), contentDescription = lbl, modifier = Modifier.size(16.dp))
+                                        val isMonoWhiteIcon = brandRes == R.drawable.ic_brand_tiktok || brandRes == R.drawable.ic_brand_x
+                                        Image(
+                                            painter = painterResource(brandRes),
+                                            contentDescription = lbl,
+                                            colorFilter = if (isMonoWhiteIcon) ColorFilter.tint(LockInColors.Ink) else null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
                                 Spacer(Modifier.width(10.dp))
@@ -266,8 +276,9 @@ fun BlockerSettingsScreen(
         items(state.installedApps, key = { it.packageName }) { app ->
             val isPermWhitelist = app.packageName in AppBlockerRuleEvaluator.PERMANENT_WHITELIST
             val rule = rulesByPkg[app.packageName]
-            val isBlocked = !isPermWhitelist && (rule?.isBlocked ?: false)
+            val isBlocked = !isPermWhitelist && (rule?.isBlocked ?: (app.packageName in AppBlockerRuleEvaluator.DEFAULT_BLOCKED_SOCIAL_PACKAGES))
             val quota = rule?.dailyLimitMinutes ?: 15
+            var sliderQuota by remember(app.packageName, quota) { mutableFloatStateOf(quota.toFloat()) }
             val appIcon = remember(app.packageName) { loadAppBitmap(context.packageManager, app.packageName) }
 
             BentoTile {
@@ -299,12 +310,14 @@ fun BlockerSettingsScreen(
                     }
                     if (rule != null && rule.isBlocked && !isPermWhitelist) {
                         Spacer(Modifier.height(4.dp))
-                        Text("Kuota harian: $quota menit", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
+                        Text("Kuota harian: ${sliderQuota.toInt()} menit", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
                         Slider(
-                            value = quota.toFloat(),
-                            onValueChange = { vm.updateAppDailyLimit(rule, it.toInt()) },
+                            value = sliderQuota,
+                            onValueChange = { sliderQuota = it },
+                            onValueChangeFinished = { vm.updateAppDailyLimit(rule, sliderQuota.toInt()) },
                             valueRange = 0f..60f,
-                            steps = 11
+                            steps = 11,
+                            colors = warmSageSliderColors()
                         )
                     }
                 }

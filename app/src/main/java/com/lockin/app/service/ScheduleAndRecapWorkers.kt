@@ -9,8 +9,10 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -95,7 +97,21 @@ object ScheduleAlarmScheduler {
         }
     }
 
-    private fun nextWeeklyTriggerMillisWib(dayOfWeek: Int, minuteOfDay: Int): Long {
+    fun cancelAlarmForBlock(context: Context, blockId: String) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = PendingIntent.getBroadcast(
+            context,
+            blockId.hashCode(),
+            Intent(context, ScheduleReminderReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pi != null) {
+            am.cancel(pi)
+            pi.cancel()
+        }
+    }
+
+    internal fun nextWeeklyTriggerMillisWib(dayOfWeek: Int, minuteOfDay: Int): Long {
         val nowWib = ZonedDateTime.now(WibTimeConverter.WIB_ZONE)
         val targetDow = DayOfWeek.of(dayOfWeek.coerceIn(1, 7))
         var candidate = nowWib
@@ -119,11 +135,22 @@ object ScheduleAlarmScheduler {
         val weekly = PeriodicWorkRequestBuilder<WeeklyRecapWorker>(7, TimeUnit.DAYS).build()
         wm.enqueueUniquePeriodicWork("weekly_lockin_recap", ExistingPeriodicWorkPolicy.KEEP, weekly)
 
-        val feedCheck = PeriodicWorkRequestBuilder<ScholarshipAutoDiscoveryWorker>(24, TimeUnit.HOURS).build()
-        wm.enqueueUniquePeriodicWork("auto_scholarship_discovery", ExistingPeriodicWorkPolicy.KEEP, feedCheck)
+        val connectedConstraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val feedCheck = PeriodicWorkRequestBuilder<ScholarshipAutoDiscoveryWorker>(24, TimeUnit.HOURS)
+            .setConstraints(connectedConstraints)
+            .build()
+        wm.enqueueUniquePeriodicWork("auto_scholarship_discovery", ExistingPeriodicWorkPolicy.UPDATE, feedCheck)
 
         val nightlyPlan = PeriodicWorkRequestBuilder<NightlySchedulePlannerWorker>(4, TimeUnit.HOURS).build()
         wm.enqueueUniquePeriodicWork("nightly_schedule_planner", ExistingPeriodicWorkPolicy.KEEP, nightlyPlan)
+
+        val updateCheck = PeriodicWorkRequestBuilder<AppUpdateCheckWorker>(12, TimeUnit.HOURS)
+            .setConstraints(connectedConstraints)
+            .build()
+        wm.enqueueUniquePeriodicWork("github_tag_auto_update_check", ExistingPeriodicWorkPolicy.UPDATE, updateCheck)
     }
 }
 
@@ -132,11 +159,13 @@ class ScholarshipAutoDiscoveryWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params), KoinComponent {
     private val db: AppDatabase by inject()
+    private val prefs: com.lockin.app.data.preferences.LockInPreferences by inject()
     private val feedUpdater: ScholarshipFeedUpdater by inject()
 
     override suspend fun doWork(): Result {
         val current = db.scholarshipDao().getAllOnce()
-        val (res, upserts) = feedUpdater.syncFeedAndPortals(current, "")
+        val savedFeedUrl = runCatching { prefs.getCurrentSettings().scholarshipFeedUrl }.getOrDefault("")
+        val (res, upserts) = feedUpdater.syncFeedAndPortals(current, savedFeedUrl)
         if (upserts.isNotEmpty()) {
             db.scholarshipDao().upsertAll(upserts)
         }
@@ -201,11 +230,11 @@ class ScheduleReminderReceiver : BroadcastReceiver() {
             .build()
         nm.notify(reqCode, notification)
 
-        // Automatically re-arm next week's recurring WIB alarm if launched from a scheduled block
+        // Automatically re-arm next week's recurring WIB alarm without accumulating Doze drift
         val dow = intent.getIntExtra("dayOfWeek", 0)
         val mod = intent.getIntExtra("minuteOfDay", -1)
         if (dow in 1..7 && mod in 0..1439) {
-            val nextWeekMs = System.currentTimeMillis() + 7L * 86_400_000L
+            val nextWeekMs = ScheduleAlarmScheduler.nextWeeklyTriggerMillisWib(dow, mod)
             ScheduleAlarmScheduler.scheduleSingleTrigger(
                 context = context,
                 reqCode = reqCode,
@@ -222,13 +251,28 @@ class ScheduleReminderReceiver : BroadcastReceiver() {
 
 class BootRescheduleReceiver : BroadcastReceiver(), KoinComponent {
     private val db: AppDatabase by inject()
+    private val prefs: com.lockin.app.data.preferences.LockInPreferences by inject()
+
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val action = intent.action ?: return
+        val supported = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.intent.action.QUICKBOOT_POWERON"
+        )
+        if (action !in supported) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val blocks = db.scheduleDao().getEnabledOnce()
+                // Reconcile orphaned focusTimerRunning after reboot or in-place APK auto-update
+                val settings = runCatching { prefs.getCurrentSettings() }.getOrNull()
+                if (settings?.focusTimerRunning == true && !FocusTimerStateHolder.state.value.isRunning) {
+                    prefs.setActiveTimerState(running = false)
+                }
+                val blocks = db.scheduleDao().getAllOnce()
                 ScheduleAlarmScheduler.scheduleAll(context, blocks)
+                ScheduleAlarmScheduler.registerPeriodicWorkers(context)
             } finally {
                 pending.finish()
             }
@@ -332,6 +376,47 @@ class NightlySchedulePlannerWorker(
             .setAutoCancel(true)
             .build()
         nm.notify(3008, n)
+        return Result.success()
+    }
+}
+
+/**
+ * Periodically checks GitHub Releases for any newly published tag and notifies the user
+ * once per tag so they can install the verified signed update without losing progress.
+ */
+class AppUpdateCheckWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params), KoinComponent {
+    private val updateManager: AppUpdateManager by inject()
+    private val prefs: com.lockin.app.data.preferences.LockInPreferences by inject()
+
+    override suspend fun doWork(): Result {
+        val result = updateManager.checkLatestRelease()
+        val info = result.getOrNull() ?: return Result.success()
+        val settings = prefs.getCurrentSettings()
+        if (settings.lastNotifiedUpdateTag.equals(info.tagName, ignoreCase = true)) {
+            return Result.success()
+        }
+        prefs.setLastNotifiedUpdateTag(info.tagName)
+
+        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = PendingIntent.getActivity(
+            applicationContext, 3009,
+            Intent(applicationContext, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(applicationContext, LockInApp.CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_stat_lockin)
+            .setLargeIcon(BitmapFactory.decodeResource(applicationContext.resources, R.drawable.logo_lockin))
+            .setColor(0xFF4A6B5D.toInt())
+            .setContentTitle("Update Lock-In OS ${info.tagName} Tersedia")
+            .setContentText("Ketuk untuk unduh & pasang aman (progress BKT & jadwal tetap utuh).")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openIntent)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(3009, n)
         return Result.success()
     }
 }

@@ -45,8 +45,10 @@ import com.lockin.app.data.local.MasteryNodeEntity
 import com.lockin.app.data.local.PortfolioProjectEntity
 import com.lockin.app.data.model.LearningResource
 import com.lockin.app.data.model.ProjectMilestone
+import com.lockin.app.ui.FocusNavigationRequest
 import com.lockin.app.ui.MainUiState
 import com.lockin.app.ui.MainViewModel
+import com.lockin.app.ui.components.warmSageSwitchColors
 import com.lockin.app.ui.components.CalmBottomSheet
 import com.lockin.app.ui.components.CalmProgressBar
 import com.lockin.app.ui.components.IosDisclosureRow
@@ -173,7 +175,11 @@ fun MasteryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Jalur MEXT (Bahasa Jepang)", style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
-                            Switch(checked = state.settings.mextTrackEnabled, onCheckedChange = { vm.setMextEnabled(it) })
+                            Switch(
+                                checked = state.settings.mextTrackEnabled,
+                                onCheckedChange = { vm.setMextEnabled(it) },
+                                colors = warmSageSwitchColors()
+                            )
                         }
                     }
                 }
@@ -258,7 +264,11 @@ fun MasteryScreen(
                                         Text(block.title, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text("${formatMinuteOfDay(block.startMinuteOfDay)} · ${block.durationMinutes} mnt", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
                                     }
-                                    Switch(checked = block.isEnabled, onCheckedChange = { vm.toggleScheduleBlock(block) })
+                                    Switch(
+                                        checked = block.isEnabled,
+                                        onCheckedChange = { vm.toggleScheduleBlock(block) },
+                                        colors = warmSageSwitchColors()
+                                    )
                                     IconButton(onClick = { vm.deleteScheduleBlock(block.id) }) {
                                         PhosphorIcon(R.drawable.ic_trash, contentDescription = "Hapus", tint = LockInColors.Subtle, size = 16.dp)
                                     }
@@ -321,6 +331,13 @@ fun MasteryScreen(
                     }
                 }
 
+                if (bkt != null && !bkt.prerequisitesMet && !bkt.missingPrerequisiteTitle.isNullOrBlank()) {
+                    Text(
+                        text = "Prasyarat disarankan: kuasai ${bkt.missingPrerequisiteTitle} dulu (>=42%) agar belajar tidak tersendat.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LockInColors.Amber
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     LiquidGlassButton(
                         onClick = {
@@ -331,6 +348,20 @@ fun MasteryScreen(
                     ) { Text("Ubah Tahap", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold) }
                     LiquidGlassPrimaryButton(
                         onClick = {
+                            val reqTab = when {
+                                node.id == "eng_academic_writing" -> 3
+                                node.pillar == "ENGLISH" -> 1
+                                else -> 2
+                            }
+                            vm.requestFocusNavigation(
+                                FocusNavigationRequest(
+                                    subTab = reqTab,
+                                    oralMode = if (node.id == "eng_interview_academic") 2 else 0,
+                                    nodeId = node.id,
+                                    targetTitle = node.title,
+                                    category = node.pillar
+                                )
+                            )
                             inspectedNode = null
                             onNavigateToFocus()
                         },

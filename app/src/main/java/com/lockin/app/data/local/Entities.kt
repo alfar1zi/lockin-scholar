@@ -149,7 +149,13 @@ data class OralDrillRecordingEntity(
     val coachingAdvice: String = "",
     val selfRating: String,
     val createdAtEpoch: Long,
-    val notes: String = ""
+    val notes: String = "",
+    val overallScore: Int = 0,
+    val estimatedBand: String = "",
+    val fillerStretchCount: Int = 0,
+    val stumbleCount: Int = 0,
+    val transcript: String = "",
+    val primaryWeaknessTag: String = ""
 )
 
 @Serializable

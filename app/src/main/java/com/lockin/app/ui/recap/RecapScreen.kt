@@ -73,7 +73,11 @@ import kotlin.math.ceil
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecapScreen(state: MainUiState, vm: MainViewModel) {
+fun RecapScreen(
+    state: MainUiState,
+    vm: MainViewModel,
+    onOpenBlocker: (() -> Unit)? = null
+) {
     var showBlockerSettings by rememberSaveable { mutableStateOf(false) }
     var periodIdx by rememberSaveable { mutableIntStateOf(0) }
     var showBktWeaknessSheet by remember { mutableStateOf(false) }
@@ -94,8 +98,6 @@ fun RecapScreen(state: MainUiState, vm: MainViewModel) {
             } else {
                 showEmailLinkDialog = true
             }
-        } else {
-            showEmailLinkDialog = true
         }
     }
 
@@ -296,7 +298,7 @@ fun RecapScreen(state: MainUiState, vm: MainViewModel) {
                         value = if (state.permissions.allGranted) "Aktif" else "Setup",
                         valueColor = if (state.permissions.allGranted) LockInColors.Good else LockInColors.Amber,
                         leadingIconRes = R.drawable.ic_shield,
-                        onClick = { showBlockerSettings = true }
+                        onClick = { onOpenBlocker?.invoke() ?: run { showBlockerSettings = true } }
                     )
                     IosGroupDivider(startIndent = 62.dp)
                     IosDisclosureRow(
@@ -551,8 +553,10 @@ private fun CalmFocusBarChart(
     isEmpty: Boolean
 ) {
     val maxVal = buckets.maxOfOrNull { it.second } ?: 0f
-    val yMax = maxOf(3, ceil(maxVal.toDouble()).toInt())
-    val ticks = listOf(yMax, (yMax * 2) / 3, yMax / 3, 0).distinct()
+    val rawMax = maxOf(3, ceil(maxVal.toDouble()).toInt())
+    // Round yMax up to a multiple of 3 so Y-axis gridlines [yMax, 2*yMax/3, yMax/3, 0] are strictly linear
+    val yMax = ((rawMax + 2) / 3) * 3
+    val ticks = listOf(yMax, (yMax * 2) / 3, yMax / 3, 0)
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(

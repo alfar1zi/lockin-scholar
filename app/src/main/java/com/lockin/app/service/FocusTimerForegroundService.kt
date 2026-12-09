@@ -50,6 +50,12 @@ object FocusTimerStateHolder {
     fun update(transform: (FocusTimerUiState) -> FocusTimerUiState) {
         _state.value = transform(_state.value)
     }
+
+    fun consumeFinishedPhase() {
+        if (_state.value.justFinishedPhase != null) {
+            _state.value = _state.value.copy(justFinishedPhase = null)
+        }
+    }
 }
 
 class FocusTimerForegroundService : Service() {
@@ -60,6 +66,12 @@ class FocusTimerForegroundService : Service() {
     private var tickJob: Job? = null
     private val stoppingGuard = AtomicBoolean(false)
     @Volatile private var targetEndEpochMs: Long = 0L
+    private var cachedLogoBitmap: android.graphics.Bitmap? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        cachedLogoBitmap = runCatching { BitmapFactory.decodeResource(resources, R.drawable.logo_lockin) }.getOrNull()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -180,6 +192,10 @@ class FocusTimerForegroundService : Service() {
 
         FocusTimerStateHolder.update {
             FocusTimerUiState(
+                isRunning = false,
+                mode = if (completed && (cur.mode == "DEEP_WORK" || cur.mode == "ORAL_MATH")) "SHORT_BREAK" else "DEEP_WORK",
+                totalSeconds = if (completed && (cur.mode == "DEEP_WORK" || cur.mode == "ORAL_MATH")) 5 * 60 else 50 * 60,
+                remainingSeconds = if (completed && (cur.mode == "DEEP_WORK" || cur.mode == "ORAL_MATH")) 5 * 60 else 50 * 60,
                 justFinishedPhase = if (completed) cur.mode else null
             )
         }
@@ -226,7 +242,7 @@ class FocusTimerForegroundService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val logoBitmap = BitmapFactory.decodeResource(resources, R.drawable.logo_lockin)
+        val logoBitmap = cachedLogoBitmap ?: BitmapFactory.decodeResource(resources, R.drawable.logo_lockin)
         val n = NotificationCompat.Builder(this, LockInApp.CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_lockin)
             .setLargeIcon(logoBitmap)
@@ -263,13 +279,13 @@ class FocusTimerForegroundService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val logoBitmap = BitmapFactory.decodeResource(resources, R.drawable.logo_lockin)
+        val logoBitmap = cachedLogoBitmap ?: BitmapFactory.decodeResource(resources, R.drawable.logo_lockin)
         return NotificationCompat.Builder(this, LockInApp.CHANNEL_TIMER)
             .setSmallIcon(R.drawable.ic_stat_lockin)
             .setLargeIcon(logoBitmap)
             .setColor(0xFF4A6B5D.toInt())
             .setContentTitle("${cur.title} · $timeText")
-            .setContentText(if (cur.isPaused) "Dijeda, App Blocker tetap aktif" else "App Blocker aktif | YouTube & Chrome diizinkan")
+            .setContentText(if (cur.isPaused) "Dijeda, App Blocker tetap aktif" else "App Blocker aktif | WhatsApp, AI, Chrome & YouTube bebas")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)

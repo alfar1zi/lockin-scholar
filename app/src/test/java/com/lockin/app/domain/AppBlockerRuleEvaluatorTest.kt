@@ -92,12 +92,54 @@ class AppBlockerRuleEvaluatorTest {
             "com.zhiliaoapp.musically.go",
             "com.twitter.android",
             "com.facebook.katana",
-            "com.instagram.barcelona"
+            "com.instagram.barcelona",
+            "org.telegram.messenger",
+            "com.mobile.legends"
         )
         for (pkg in socials) {
             val res = AppBlockerRuleEvaluator.evaluate(pkg, settings, emptyMap(), emptyList(), monday830)
-            assertTrue("Social package $pkg must be blocked when Shield is ON even if unseeded", res.shouldBlock)
+            assertTrue("Social/game package $pkg must be blocked when Shield is ON even if unseeded", res.shouldBlock)
             assertEquals(BlockDecisionReason.FOCUS_ACTIVE, res.reason)
         }
+    }
+
+    @Test
+    fun expiredOrphanTimerDoesNotLockAppsAndMidnightSpillScheduleBlocks() {
+        val expiredSettings = LockInSettings(
+            focusTimerRunning = true,
+            activeFocusEndsAtEpoch = monday830.minusMinutes(10).toInstant().toEpochMilli(),
+            focusShieldManualOn = false,
+            blockDuringSchedule = false,
+            enforceDailyQuota = false
+        )
+        assertFalse(
+            "Orphaned focusTimerRunning past activeFocusEndsAtEpoch must NOT lock apps",
+            AppBlockerRuleEvaluator.evaluate(igPkg, expiredSettings, rules, emptyList(), monday830).shouldBlock
+        )
+
+        // Sunday 23:30 + 60m spills into Monday 00:15
+        val monday0015 = ZonedDateTime.of(2026, 12, 7, 0, 15, 0, 0, ZoneId.of("Asia/Jakarta"))
+        val midnightSchedule = listOf(
+            StudyScheduleBlockEntity(
+                id = "s_mid",
+                dayOfWeek = 7, // Sunday
+                startMinuteOfDay = 23 * 60 + 30,
+                durationMinutes = 60,
+                category = "MATH",
+                linkedId = "math_b1_algebra",
+                title = "Late Review",
+                autoBlockApps = true,
+                isEnabled = true
+            )
+        )
+        val res = AppBlockerRuleEvaluator.evaluate(
+            igPkg,
+            LockInSettings(blockDuringSchedule = true, enforceDailyQuota = false),
+            rules,
+            midnightSchedule,
+            monday0015
+        )
+        assertTrue("Midnight-spanning study block must stay active past 00:00", res.shouldBlock)
+        assertEquals(BlockDecisionReason.SCHEDULE_ACTIVE, res.reason)
     }
 }

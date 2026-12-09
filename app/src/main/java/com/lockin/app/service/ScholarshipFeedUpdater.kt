@@ -35,7 +35,7 @@ class ScholarshipFeedUpdater(
             return false
         }
         val blob = "${seed.program} ${seed.fieldTags.joinToString(" ")} ${seed.fitSummary}".lowercase()
-        return relevantTags.any { it in blob }
+        return relevantTags.any { tag -> Regex("\\b${Regex.escape(tag)}\\b").containsMatchIn(blob) }
     }
 
     private fun seedToWibEntity(item: ScholarshipSeed): ScholarshipEntity {

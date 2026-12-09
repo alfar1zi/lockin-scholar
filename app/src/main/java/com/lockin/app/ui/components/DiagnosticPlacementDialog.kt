@@ -53,7 +53,9 @@ fun DiagnosticPlacementDialog(
     var speakingLevelIdx by remember { mutableIntStateOf(0) }
     var summary by remember { mutableStateOf<DiagnosticResultSummary?>(null) }
 
-    BackHandler(onBack = onDismiss)
+    BackHandler {
+        if (step in 1..5) step -= 1 else onDismiss()
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().background(LockInColors.Bg),
@@ -98,11 +100,11 @@ fun DiagnosticPlacementDialog(
                         bg = LockInColors.AccentBg
                     )
                 }
-                LinearProgressIndicator(
-                    progress = { ((step + 1).coerceAtMost(6)) / 6f },
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                CalmProgressBar(
+                    progress = ((step + 1).coerceAtMost(6)) / 6f,
                     color = LockInColors.Accent,
-                    trackColor = LockInColors.SurfaceAlt
+                    trackColor = LockInColors.SurfaceAlt,
+                    height = 5.dp
                 )
             }
         },
@@ -126,7 +128,15 @@ fun DiagnosticPlacementDialog(
 
                 if (step < 5) {
                     LiquidGlassButton(
-                        onClick = { step += 1 },
+                        onClick = {
+                            if (step in 0..3) {
+                                val pId = DiagnosticAssessmentEngine.stemProbes.getOrNull(step)?.id
+                                if (pId != null) stemAnswers.remove(pId)
+                            } else if (step == 4) {
+                                writingDraft = ""
+                            }
+                            step += 1
+                        },
                         modifier = Modifier.weight(0.32f)
                     ) {
                         Text("Lewati", color = LockInColors.Muted, fontWeight = FontWeight.Medium)

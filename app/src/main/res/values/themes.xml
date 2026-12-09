@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.LockInOS" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#09090B</item>
-        <item name="android:navigationBarColor">#09090B</item>
+    <style name="Theme.LockInOS" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F4F5F0</item>
+        <item name="android:statusBarColor">#F7F8F3</item>
+        <item name="android:navigationBarColor">#E9EDE4</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

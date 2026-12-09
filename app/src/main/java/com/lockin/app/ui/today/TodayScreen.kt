@@ -34,9 +34,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.lockin.app.ui.FocusNavigationRequest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -230,8 +232,14 @@ fun TodayScreen(
                         },
                         size = 188.dp,
                         onClick = {
-                            if (isDiagnosticHero) vm.openDiagnostic()
-                            else vm.toggleManualShield(!state.settings.focusShieldManualOn)
+                            when {
+                                state.timer.isRunning -> {
+                                    vm.requestFocusNavigation(FocusNavigationRequest(subTab = 0))
+                                    onNavigateToFocus()
+                                }
+                                isDiagnosticHero -> vm.openDiagnostic()
+                                else -> vm.toggleManualShield(!state.settings.focusShieldManualOn)
+                            }
                         }
                     )
 
@@ -251,18 +259,47 @@ fun TodayScreen(
                     LiquidGlassPrimaryButton(
                         onClick = {
                             val rec = state.nextAction
-                            if (!state.timer.isRunning && rec?.category == "DIAGNOSTIC") {
+                            if (state.timer.isRunning) {
+                                vm.requestFocusNavigation(FocusNavigationRequest(subTab = 0))
+                                onNavigateToFocus()
+                                return@LiquidGlassPrimaryButton
+                            }
+                            if (rec?.category == "DIAGNOSTIC") {
                                 vm.openDiagnostic()
                                 return@LiquidGlassPrimaryButton
                             }
+                            if (rec?.category == "ADMIN") {
+                                vm.requestScholarshipTab(3)
+                                onNavigateToScholarships()
+                                return@LiquidGlassPrimaryButton
+                            }
                             if (rec != null) {
-                                vm.startFocusSession(
-                                    title = rec.title,
-                                    category = rec.category,
-                                    linkedId = rec.linkedId,
-                                    mode = if (rec.category == "ENGLISH") "ORAL_MATH" else "DEEP_WORK",
-                                    minutes = rec.suggestedMinutes
-                                )
+                                when {
+                                    rec.linkedId == "eng_academic_writing" -> {
+                                        vm.requestFocusNavigation(FocusNavigationRequest(subTab = 3, nodeId = rec.linkedId))
+                                    }
+                                    rec.category == "ENGLISH" -> {
+                                        val om = if (rec.linkedId == "eng_interview_academic") 2 else 0
+                                        vm.requestFocusNavigation(FocusNavigationRequest(subTab = 1, oralMode = om, nodeId = rec.linkedId))
+                                    }
+                                    else -> {
+                                        vm.startFocusSession(
+                                            title = rec.title,
+                                            category = rec.category,
+                                            linkedId = rec.linkedId,
+                                            mode = "DEEP_WORK",
+                                            minutes = rec.suggestedMinutes
+                                        )
+                                        vm.requestFocusNavigation(
+                                            FocusNavigationRequest(
+                                                subTab = 0,
+                                                nodeId = rec.linkedId,
+                                                targetTitle = rec.title,
+                                                category = rec.category
+                                            )
+                                        )
+                                    }
+                                }
                             }
                             onNavigateToFocus()
                         },
@@ -523,24 +560,55 @@ fun TodayScreen(
                     }
                     LiquidGlassPrimaryButton(
                         onClick = {
-                            vm.startFocusSession(
-                                title = block.title,
-                                category = block.category,
-                                linkedId = block.linkedId,
-                                mode = if (block.category == "ENGLISH") "ORAL_MATH" else "DEEP_WORK",
-                                minutes = block.durationMinutes
-                            )
                             selectedTimelineBlock = null
-                            onNavigateToFocus()
+                            when {
+                                block.category == "ADMIN" -> {
+                                    vm.requestScholarshipTab(3)
+                                    onNavigateToScholarships()
+                                }
+                                block.linkedId == "eng_academic_writing" -> {
+                                    vm.requestFocusNavigation(FocusNavigationRequest(subTab = 3, nodeId = block.linkedId))
+                                    onNavigateToFocus()
+                                }
+                                block.category == "ENGLISH" -> {
+                                    val om = if (block.linkedId == "eng_interview_academic") 2 else 0
+                                    vm.requestFocusNavigation(FocusNavigationRequest(subTab = 1, oralMode = om, nodeId = block.linkedId))
+                                    onNavigateToFocus()
+                                }
+                                else -> {
+                                    if (!state.timer.isRunning) {
+                                        vm.startFocusSession(
+                                            title = block.title,
+                                            category = block.category,
+                                            linkedId = block.linkedId,
+                                            mode = "DEEP_WORK",
+                                            minutes = block.durationMinutes
+                                        )
+                                    }
+                                    vm.requestFocusNavigation(
+                                        FocusNavigationRequest(
+                                            subTab = if (block.category in setOf("MATH", "PHYSICS")) 2 else 0,
+                                            nodeId = block.linkedId.takeIf { it.isNotBlank() },
+                                            targetTitle = block.title,
+                                            category = block.category
+                                        )
+                                    )
+                                    onNavigateToFocus()
+                                }
+                            }
                         },
                         modifier = Modifier.weight(0.58f)
                     ) {
                         PhosphorIcon(R.drawable.ic_zap, tint = LockInColors.OnAccent, size = 15.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text("Mulai Blok", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (block.category == "ADMIN") "Buka Vault" else "Mulai Blok",
+                            color = LockInColors.OnAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(10.dp))
             }
         }
     }
@@ -628,6 +696,13 @@ fun TodayScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = LockInColors.Subtle
                 )
+                updateState.statusMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (msg.contains("gagal", true) || msg.contains("tidak cocok", true)) LockInColors.Urgent else LockInColors.AccentHi
+                    )
+                }
                 if (updateState.downloading) {
                     CalmProgressBar(
                         progress = (updateState.downloadProgress / 100f).coerceIn(0f, 1f),
@@ -661,13 +736,14 @@ fun TodayScreen(
 
     // Progressive Disclosure Sheet 4: Flexible Nightly & Daily Time Picker (Fixed System Duration, User Picks Clock Times)
     if (showSchedulePlannerSheet) {
+        val draftByDow = remember { mutableStateMapOf<Int, List<StudyScheduleBlockEntity>>() }
         val targetDow = if (plannerDayTab == 0) todayDow else tomorrowDow
         val rawBase = if (plannerDayTab == 0) {
             state.schedules.filter { it.dayOfWeek == todayDow }.ifEmpty { state.recommendedTodaySchedule.filter { it.category != "DIAGNOSTIC" } }
         } else {
             state.schedules.filter { it.dayOfWeek == tomorrowDow }.ifEmpty { state.recommendedTomorrowSchedule }
         }
-        val gatedPreview = remember(targetDow, rawBase, state.adaptivePlan) {
+        val initialForDow = remember(targetDow) {
             DailySchedulePlanner.buildRecommendedDailyScheduleForDay(
                 dayOfWeek = targetDow,
                 existingForDay = rawBase.map { it.copy(isEnabled = true) },
@@ -679,7 +755,10 @@ fun TodayScreen(
                 if (saved != null) rec.copy(isEnabled = saved.isEnabled) else rec
             }
         }
-        var draftBlocks by remember(targetDow, gatedPreview) { mutableStateOf(gatedPreview) }
+        val draftBlocks = draftByDow[targetDow] ?: initialForDow
+        fun updateDraft(newList: List<StudyScheduleBlockEntity>) {
+            draftByDow[targetDow] = newList
+        }
 
         val enabledSorted = draftBlocks.filter { it.isEnabled }.sortedBy { it.startMinuteOfDay }
         val hasOverlap = enabledSorted.zipWithNext().any { (a, b) ->
@@ -748,9 +827,9 @@ fun TodayScreen(
                                 Switch(
                                     checked = block.isEnabled,
                                     onCheckedChange = { on ->
-                                        draftBlocks = draftBlocks.mapIndexed { i, b ->
+                                        updateDraft(draftBlocks.mapIndexed { i, b ->
                                             if (i == idx) b.copy(isEnabled = on) else b
-                                        }
+                                        })
                                     },
                                     colors = SwitchDefaults.colors(
                                         checkedThumbColor = LockInColors.SurfacePure,
@@ -773,9 +852,9 @@ fun TodayScreen(
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(LockInColors.SurfaceAlt)
                                             .clickable {
-                                                draftBlocks = draftBlocks.mapIndexed { i, b ->
+                                                updateDraft(draftBlocks.mapIndexed { i, b ->
                                                     if (i == idx) b.copy(startMinuteOfDay = (b.startMinuteOfDay - 15).coerceAtLeast(300)) else b
-                                                }
+                                                })
                                             }
                                             .padding(horizontal = 12.dp, vertical = 7.dp)
                                     ) {
@@ -784,7 +863,7 @@ fun TodayScreen(
 
                                     Text(
                                         text = "${formatMinuteOfDay(block.startMinuteOfDay)} - ${formatMinuteOfDay(endMin)} WIB",
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                         color = LockInColors.Ink,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -794,9 +873,9 @@ fun TodayScreen(
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(LockInColors.SurfaceAlt)
                                             .clickable {
-                                                draftBlocks = draftBlocks.mapIndexed { i, b ->
+                                                updateDraft(draftBlocks.mapIndexed { i, b ->
                                                     if (i == idx) b.copy(startMinuteOfDay = (b.startMinuteOfDay + 15).coerceAtMost(23 * 60)) else b
-                                                }
+                                                })
                                             }
                                             .padding(horizontal = 12.dp, vertical = 7.dp)
                                     ) {
@@ -817,9 +896,9 @@ fun TodayScreen(
                                                 .background(if (chosen) LockInColors.AccentBg else LockInColors.SurfacePure)
                                                 .border(0.75.dp, if (chosen) LockInColors.Accent else LockInColors.Hairline, RoundedCornerShape(8.dp))
                                                 .clickable {
-                                                    draftBlocks = draftBlocks.mapIndexed { i, b ->
+                                                    updateDraft(draftBlocks.mapIndexed { i, b ->
                                                         if (i == idx) b.copy(startMinuteOfDay = mins) else b
-                                                    }
+                                                    })
                                                 }
                                                 .padding(vertical = 6.dp),
                                             contentAlignment = Alignment.Center

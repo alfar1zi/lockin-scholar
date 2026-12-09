@@ -53,16 +53,25 @@ class PdfAndDocumentManager(
             runCatching {
                 val resolver = context.contentResolver
                 val mime = resolver.getType(uri).orEmpty()
+                val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Tidak dapat membaca berkas")
+                val isPdfMagic = rawBytes.size >= 4 &&
+                    rawBytes[0] == '%'.code.toByte() && rawBytes[1] == 'P'.code.toByte() &&
+                    rawBytes[2] == 'D'.code.toByte() && rawBytes[3] == 'F'.code.toByte()
+                val isPngMagic = rawBytes.size >= 4 &&
+                    rawBytes[0] == 0x89.toByte() && rawBytes[1] == 0x50.toByte() &&
+                    rawBytes[2] == 0x4E.toByte() && rawBytes[3] == 0x47.toByte()
+                val isJpgMagic = rawBytes.size >= 2 &&
+                    rawBytes[0] == 0xFF.toByte() && rawBytes[1] == 0xD8.toByte()
                 val ext = when {
-                    mime.contains("pdf", true) -> "pdf"
-                    mime.contains("png", true) -> "png"
-                    mime.contains("jpeg", true) || mime.contains("jpg", true) -> "jpg"
+                    isPdfMagic || mime.contains("pdf", true) -> "pdf"
+                    isPngMagic || mime.contains("png", true) -> "png"
+                    isJpgMagic || mime.contains("jpeg", true) || mime.contains("jpg", true) -> "jpg"
+                    mime.contains("webp", true) -> "webp"
                     else -> "bin"
                 }
                 val tmp = File(tempDir(), "${prefix}_${System.currentTimeMillis()}.$ext")
-                resolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(tmp).use { output -> input.copyTo(output) }
-                } ?: error("Tidak dapat membaca berkas")
+                FileOutputStream(tmp).use { output -> output.write(rawBytes) }
                 tmp
             }
         }

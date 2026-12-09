@@ -65,8 +65,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.lockin.app.domain.AnswerEvaluation
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -82,6 +85,15 @@ data class BlockerPermissionStatus(
 ) {
     val allGranted: Boolean get() = usageAccess && accessibility && overlay
 }
+
+data class FocusNavigationRequest(
+    val subTab: Int = 0, // 0=Timer, 1=Speaking, 2=Soal, 3=Writing
+    val oralMode: Int? = null, // 0=Oral STEM, 1=IELTS, 2=Interview
+    val nodeId: String? = null,
+    val targetTitle: String? = null,
+    val category: String? = null,
+    val nonce: Long = System.nanoTime()
+)
 
 data class MainUiState(
     val settings: LockInSettings = LockInSettings(),
@@ -147,11 +159,28 @@ class MainViewModel(
 ) : ViewModel() {
 
     val speechTranscript: StateFlow<SpeechTranscriptState> = speechTranscriber.state
+    val oralMeterFlow: StateFlow<OralMeterState> = audioRecorder.meter
+
     private val _lastSpeakingAudit = MutableStateFlow<SpeakingFullAudit?>(null)
     val lastSpeakingAudit: StateFlow<SpeakingFullAudit?> = _lastSpeakingAudit
 
+    private val _lastPracticeEval = MutableStateFlow<AnswerEvaluation?>(null)
+    val lastPracticeEval: StateFlow<AnswerEvaluation?> = _lastPracticeEval
+
+    private val _focusNavRequest = MutableStateFlow<FocusNavigationRequest?>(null)
+    val focusNavRequest: StateFlow<FocusNavigationRequest?> = _focusNavRequest
+
+    private val _scholarshipTabRequest = MutableStateFlow<Int?>(null)
+    val scholarshipTabRequest: StateFlow<Int?> = _scholarshipTabRequest
+
     private val _appUpdateState = MutableStateFlow(AppUpdateState())
     val appUpdateState: StateFlow<AppUpdateState> = _appUpdateState
+
+    fun requestFocusNavigation(req: FocusNavigationRequest) { _focusNavRequest.value = req }
+    fun clearFocusNavigation() { _focusNavRequest.value = null }
+    fun requestScholarshipTab(tab: Int) { _scholarshipTabRequest.value = tab }
+    fun clearScholarshipTab() { _scholarshipTabRequest.value = null }
+    fun consumeFinishedTimerPhase() { FocusTimerStateHolder.consumeFinishedPhase() }
 
     private val installedAppsFlow = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     private val permissionsFlow = MutableStateFlow(BlockerPermissionStatus())
@@ -167,12 +196,30 @@ class MainViewModel(
     fun openDiagnostic() { _showDiagnostic.value = true }
     fun closeDiagnostic() { _showDiagnostic.value = false }
 
-    fun completeDiagnosticPlacement(summary: DiagnosticResultSummary) {
+    fun completeDiagnosticPlacement(summary: DiagnosticResultSummary, onSaved: (() -> Unit)? = null) {
         viewModelScope.launch(Dispatchers.IO) {
+            // Replace prior diagnostic seeds cleanly on retake so streak/stability aren't duplicated
+            db.practiceAttemptDao().deleteDiagnosticSeeds()
+            db.oralRecordingDao().deleteDiagnosticSeeds()
             summary.practiceSeeds.forEach { db.practiceAttemptDao().insert(it) }
             db.oralRecordingDao().insert(summary.oralSeed)
+            // Keep MasteryNode stage synced with diagnostic results so MasteryScreen doesn't show UNSTARTED
+            summary.stemResults.forEach { (probe, eval) ->
+                val node = db.masteryDao().getById(probe.nodeId)
+                if (node != null && node.stage == "UNSTARTED") {
+                    db.masteryDao().update(
+                        node.copy(
+                            completedProblems = (node.completedProblems + if (eval.isCorrect) 1 else 0),
+                            stage = if (eval.isCorrect) "LEARNED" else "UNSTARTED"
+                        )
+                    )
+                }
+            }
             prefs.setDiagnosticCompleted(true)
             statusMsgFlow.value = "Peta awal BKT tersimpan: ${summary.startingFocusTitle}"
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                onSaved?.invoke()
+            }
         }
     }
 
@@ -184,10 +231,16 @@ class MainViewModel(
         _scratchpadRequest.value = null
     }
 
+    // Only pass low-frequency isRecording boolean into coreFlow so 30Hz PCM waveform ticks
+    // never recompute BKT, schedules, or scholarships every frame!
+    private val recordingStateOnlyFlow = audioRecorder.meter
+        .map { OralMeterState(isRecording = it.isRecording) }
+        .distinctUntilChanged()
+
     private val coreFlow = combine(
         prefs.settingsFlow,
         FocusTimerStateHolder.state,
-        audioRecorder.meter,
+        recordingStateOnlyFlow,
         db.scholarshipDao().observeAll(),
         db.documentDao().observeAll(),
         db.achievementDao().observeAll(),
@@ -282,7 +335,8 @@ class MainViewModel(
                 documents = core.documents,
                 achievements = core.achievements,
                 masteryNodes = core.mastery,
-                settings = core.settings
+                settings = core.settings,
+                adaptiveReadinessPercent = adaptivePlan.overallReadinessPercent
             ),
             documents = core.documents,
             achievements = core.achievements,
@@ -321,6 +375,32 @@ class MainViewModel(
         checkForAppUpdate(silent = true)
     }
 
+    fun onAppResumed() {
+        refreshPermissionsAndApps()
+        val cur = _appUpdateState.value
+        // Auto-resume APK installer cleanly if user just returned from granting "Allow unknown app sources"
+        if (cur.needsInstallPermission && cur.verifiedApkPath != null && appUpdateManager.canRequestPackageInstalls()) {
+            val file = File(cur.verifiedApkPath)
+            val info = cur.availableUpdate
+            val expectedName = info?.apkName?.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            if (file.exists() && (expectedName == null || file.name == expectedName)) {
+                _appUpdateState.value = cur.copy(
+                    needsInstallPermission = false,
+                    statusMessage = "Izin pemasangan aktif. Membuka pemasang Android..."
+                )
+                appUpdateManager.launchApkInstaller(file).onFailure { err ->
+                    statusMsgFlow.value = err.message ?: "Gagal membuka pemasang APK."
+                }
+            }
+        } else if (!cur.checking && !cur.downloading) {
+            // Re-check GitHub Releases silently if > 6 hours since last check (catches any newly pushed tag!)
+            val now = System.currentTimeMillis()
+            if (now - cur.lastCheckedEpoch > 6L * 3600_000L) {
+                checkForAppUpdate(silent = true)
+            }
+        }
+    }
+
     fun checkForAppUpdate(silent: Boolean = false) {
         if (_appUpdateState.value.checking || _appUpdateState.value.downloading) return
         viewModelScope.launch {
@@ -332,9 +412,23 @@ class MainViewModel(
             appUpdateManager.checkLatestRelease()
                 .onSuccess { info ->
                     if (info != null) {
+                        val settings = runCatching { prefs.getCurrentSettings() }.getOrNull()
+                        val persistedApk = appUpdateManager.findVerifiedPendingApk(
+                            info = info,
+                            persistedTag = settings?.pendingUpdateTag.orEmpty(),
+                            persistedPath = settings?.pendingUpdateApkPath.orEmpty()
+                        )
+                        val prevTag = _appUpdateState.value.availableUpdate?.tagName
+                        val tagChanged = prevTag != null && !prevTag.equals(info.tagName, ignoreCase = true)
+                        val safeName = info.apkName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val existingPath = _appUpdateState.value.verifiedApkPath?.takeIf { p ->
+                            !tagChanged && File(p).let { it.exists() && it.name == safeName && it.length() >= 1_000_000L }
+                        } ?: persistedApk?.absolutePath
                         _appUpdateState.value = _appUpdateState.value.copy(
                             checking = false,
                             availableUpdate = info,
+                            verifiedApkPath = existingPath,
+                            needsInstallPermission = existingPath != null && !appUpdateManager.canRequestPackageInstalls(),
                             lastCheckedEpoch = now,
                             statusMessage = "Versi baru ${info.tagName} tersedia."
                         )
@@ -342,6 +436,7 @@ class MainViewModel(
                             statusMsgFlow.value = "Update ${info.tagName} tersedia. Data dan progres BKT aman."
                         }
                     } else {
+                        appUpdateManager.cleanupStaleCachedUpdates()
                         _appUpdateState.value = _appUpdateState.value.copy(
                             checking = false,
                             availableUpdate = null,
@@ -375,20 +470,21 @@ class MainViewModel(
 
         // Safety guard: never disrupt an active Pomodoro session or Speaking recording
         val live = uiState.value
-        if (live.timer.isRunning || live.oralMeter.isRecording) {
+        if (live.timer.isRunning || oralMeterFlow.value.isRecording) {
             val guardMsg = "Selesaikan atau jeda sesi fokus / rekaman suara dulu sebelum update agar progres tidak terganggu."
             _appUpdateState.value = currentState.copy(statusMessage = guardMsg)
             statusMsgFlow.value = guardMsg
             return
         }
 
-        // Reuse already downloaded & SHA-256 verified APK if user just returned from permission settings
+        // Reuse already downloaded & SHA-256 verified APK ONLY if filename matches current target tag!
+        val expectedSafeName = info.apkName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val cachedFile = currentState.verifiedApkPath?.let { File(it) }
-        if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 0L) {
+        if (cachedFile != null && cachedFile.exists() && cachedFile.name == expectedSafeName && cachedFile.length() >= 1_000_000L) {
             if (!appUpdateManager.canRequestPackageInstalls()) {
                 _appUpdateState.value = currentState.copy(
                     needsInstallPermission = true,
-                    statusMessage = "Aktifkan izin pasang aplikasi untuk Lock-In OS, lalu ketuk Pasang Sekarang."
+                    statusMessage = "Aktifkan izin pasang aplikasi untuk Lock-In OS, lalu kembali ke aplikasi."
                 )
                 appUpdateManager.openInstallPermissionSettings()
                 return
@@ -407,21 +503,33 @@ class MainViewModel(
             _appUpdateState.value = currentState.copy(
                 downloading = true,
                 downloadProgress = 0,
+                verifiedApkPath = null,
                 needsInstallPermission = false,
                 statusMessage = "Mengunduh ${info.tagName}, memverifikasi SHA-256 & mencadangkan data..."
             )
             appUpdateManager.downloadVerifyAndPrepareInstall(info) { pct ->
                 _appUpdateState.value = _appUpdateState.value.copy(downloadProgress = pct)
             }.onSuccess { apkFile ->
+                // Re-check active session guard before launching Android installer after download finishes
+                if (FocusTimerStateHolder.state.value.isRunning || oralMeterFlow.value.isRecording) {
+                    _appUpdateState.value = _appUpdateState.value.copy(
+                        downloading = false,
+                        downloadProgress = 100,
+                        verifiedApkPath = apkFile.absolutePath,
+                        needsInstallPermission = !appUpdateManager.canRequestPackageInstalls(),
+                        statusMessage = "APK siap dipasang setelah sesi fokus/rekaman selesai."
+                    )
+                    return@onSuccess
+                }
                 if (!appUpdateManager.canRequestPackageInstalls()) {
                     _appUpdateState.value = _appUpdateState.value.copy(
                         downloading = false,
                         downloadProgress = 100,
                         verifiedApkPath = apkFile.absolutePath,
                         needsInstallPermission = true,
-                        statusMessage = "APK terverifikasi & backup pra-update tersimpan. Izinkan pemasangan lalu ketuk Pasang."
+                        statusMessage = "APK terverifikasi & backup pra-update tersimpan. Izinkan pemasangan lalu kembali ke aplikasi."
                     )
-                    statusMsgFlow.value = "Izinkan Lock-In OS memasang update, lalu ketuk Pasang Sekarang."
+                    statusMsgFlow.value = "Izinkan Lock-In OS memasang update, lalu kembali ke aplikasi."
                     appUpdateManager.openInstallPermissionSettings()
                 } else {
                     _appUpdateState.value = _appUpdateState.value.copy(
@@ -624,7 +732,11 @@ class MainViewModel(
 
     fun deleteAchievement(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            val existing = db.achievementDao().getById(id)
             db.achievementDao().deleteById(id)
+            if (existing != null && existing.fileUri.isNotBlank()) {
+                runCatching { File(existing.fileUri).delete() }
+            }
         }
     }
 
@@ -705,6 +817,7 @@ class MainViewModel(
             durationSeconds = durationSeconds,
             canvasErases = canvasAnalysis?.erasesCount ?: 0
         )
+        _lastPracticeEval.value = eval
         val correct = eval.isCorrect
         val errTag = eval.errorTag
         val tip = if (!correct) {
@@ -773,7 +886,7 @@ class MainViewModel(
                         scratchpadStrokes = eval.overallScore,
                         scratchpadErases = eval.informalFlags.size,
                         detectedStepsCount = eval.paragraphCount,
-                        recognizedWorkflowNote = "${eval.wordCount} kata | Band ~${eval.estimatedBand}",
+                        recognizedWorkflowNote = "${eval.wordCount} kata | Band ~${eval.estimatedBand} | ${eval.weakTagCodes.joinToString(",")}",
                         coachingTip = eval.revisionActions.firstOrNull().orEmpty(),
                         createdAtEpoch = System.currentTimeMillis()
                     )
@@ -855,7 +968,7 @@ class MainViewModel(
     fun toggleScheduleBlock(block: StudyScheduleBlockEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             db.scheduleDao().upsert(block.copy(isEnabled = !block.isEnabled))
-            ScheduleAlarmScheduler.scheduleAll(context, db.scheduleDao().getEnabledOnce())
+            ScheduleAlarmScheduler.scheduleAll(context, db.scheduleDao().getAllOnce())
         }
     }
 
@@ -883,12 +996,13 @@ class MainViewModel(
                     isEnabled = true
                 )
             )
-            ScheduleAlarmScheduler.scheduleAll(context, db.scheduleDao().getEnabledOnce())
+            ScheduleAlarmScheduler.scheduleAll(context, db.scheduleDao().getAllOnce())
         }
     }
 
     fun deleteScheduleBlock(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            ScheduleAlarmScheduler.cancelAlarmForBlock(context, id)
             db.scheduleDao().deleteById(id)
             ScheduleAlarmScheduler.scheduleAll(context, db.scheduleDao().getAllOnce())
         }
@@ -982,11 +1096,17 @@ class MainViewModel(
             .getOrNull()
     }
 
+    fun discardOralRecording() {
+        audioRecorder.discardRecording()
+    }
+
     fun stopAndSaveOralRecording(
         promptTitle: String,
         promptType: String,
         notes: String,
-        transcript: String = speechTranscriber.state.value.finalTranscript
+        transcript: String = speechTranscriber.state.value.finalTranscript,
+        expectedNumericAnswer: Double? = null,
+        solutionSteps: List<String> = emptyList()
     ) {
         viewModelScope.launch {
             busySyncFlow.value = true
@@ -1005,9 +1125,12 @@ class MainViewModel(
                 dsp = res.dspMetrics,
                 promptText = promptTitle,
                 transcript = transcript,
-                durationSeconds = res.durationSeconds
+                durationSeconds = res.durationSeconds,
+                expectedNumericAnswer = expectedNumericAnswer,
+                solutionSteps = solutionSteps
             )
             _lastSpeakingAudit.value = audit
+            val effectiveRating = if (res.suggestedRating == "SMOOTH" && audit.overallScore < 68) "NEEDS_POLISH" else res.suggestedRating
             kotlinx.coroutines.withContext(Dispatchers.IO) {
                 db.oralRecordingDao().insert(
                     OralDrillRecordingEntity(
@@ -1025,23 +1148,36 @@ class MainViewModel(
                         structureScore = res.structureScore,
                         weaknessTags = res.weaknessTags,
                         coachingAdvice = audit.summaryAdvice,
-                        selfRating = res.suggestedRating,
+                        selfRating = effectiveRating,
                         createdAtEpoch = System.currentTimeMillis(),
-                        notes = notes
+                        notes = notes,
+                        overallScore = audit.overallScore,
+                        estimatedBand = audit.estimatedBand.toString(),
+                        fillerStretchCount = res.dspMetrics.fillerStretchCount,
+                        stumbleCount = res.dspMetrics.stumbleCount,
+                        transcript = transcript.trim(),
+                        primaryWeaknessTag = audit.primaryWeaknessTag
                     )
                 )
                 val targetId = if (promptType == "ORAL_MATH") "eng_oral_math" else "eng_interview_academic"
                 db.masteryDao().addMinutes(targetId, (res.durationSeconds / 60).coerceAtLeast(1))
-                if (res.suggestedRating == "SMOOTH" || audit.overallScore >= 72) {
+                if (audit.overallScore >= 68 && res.pausesOver5Sec == 0) {
                     db.masteryDao().addProblems(targetId, 1)
                 }
             }
+            // Clear transcript after saving so it never leaks into the next prompt
+            speechTranscriber.clear()
             busySyncFlow.value = false
             statusMsgFlow.value = "Speaking diaudit (~Band ${audit.estimatedBand} | ${audit.overallScore}/100): ${audit.summaryAdvice}"
         }
     }
 
     fun playOralRecording(path: String, onDone: () -> Unit) {
+        if (path.isBlank() || !File(path).exists()) {
+            statusMsgFlow.value = "Berkas audio rekaman tidak ditemukan di perangkat ini."
+            onDone()
+            return
+        }
         audioRecorder.play(path, onDone)
     }
 

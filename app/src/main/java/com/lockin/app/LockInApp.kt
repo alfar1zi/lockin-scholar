@@ -5,7 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import com.lockin.app.data.local.DatabaseInitializer
+import com.lockin.app.data.preferences.LockInPreferences
 import com.lockin.app.di.appModule
+import com.lockin.app.service.AppUpdateManager
+import com.lockin.app.service.FocusTimerStateHolder
 import com.lockin.app.service.ScheduleAlarmScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +22,9 @@ class LockInApp : Application() {
 
     private val initializer: DatabaseInitializer by inject()
     private val db: com.lockin.app.data.local.AppDatabase by inject()
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefs: LockInPreferences by inject()
+    private val updateManager: AppUpdateManager by inject()
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -30,7 +35,14 @@ class LockInApp : Application() {
         createNotificationChannels()
         appScope.launch {
             initializer.ensureSeeded()
-            ScheduleAlarmScheduler.scheduleAll(this@LockInApp, db.scheduleDao().getEnabledOnce())
+            // Reconcile orphaned focusTimerRunning=true left after OS kill/reboot/in-place update
+            val settings = prefs.getCurrentSettings()
+            if (settings.focusTimerRunning && !FocusTimerStateHolder.state.value.isRunning) {
+                prefs.setActiveTimerState(running = false)
+            }
+            // Prune stale cached APKs that are no longer newer than installed BuildConfig.VERSION_NAME
+            updateManager.cleanupStaleCachedUpdates()
+            ScheduleAlarmScheduler.scheduleAll(this@LockInApp, db.scheduleDao().getAllOnce())
             ScheduleAlarmScheduler.registerPeriodicWorkers(this@LockInApp)
         }
     }

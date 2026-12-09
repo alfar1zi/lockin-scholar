@@ -79,15 +79,22 @@ object DynamicProfileEvaluator {
         )
     }
 
+    // IELTS baseline certificate expiry: 29 March 2027 23:59 WIB
+    private const val BASELINE_IELTS_EXPIRY_EPOCH = 1806339540000L
+
     fun evaluateAll(
         nowEpoch: Long,
         scholarships: List<ScholarshipEntity>,
         documents: List<ScholarshipDocumentEntity>,
         achievements: List<AchievementEntity>,
         masteryNodes: List<MasteryNodeEntity>,
-        settings: LockInSettings
+        settings: LockInSettings,
+        adaptiveReadinessPercent: Int? = null
     ): List<EvaluatedScholarship> {
         val profile = buildProfile(documents, achievements, settings)
+        val hasFreshIeltsAchievement = achievements.any { it.category == "LANGUAGE_IELTS" && it.createdAtEpoch > 1774742400000L }
+        val ieltsExpired = profile.verifiedIelts > 0.0 && !hasFreshIeltsAchievement && nowEpoch > BASELINE_IELTS_EXPIRY_EPOCH
+        val effectiveIelts = if (ieltsExpired) 0.0 else profile.verifiedIelts
 
         val mathNodes = masteryNodes.filter { it.pillar == "MATH" }
         val mathProgress = if (mathNodes.isEmpty()) 0.0 else mathNodes.map { node ->
@@ -95,6 +102,9 @@ object DynamicProfileEvaluator {
             val mRatio = if (node.targetMinutes > 0) node.loggedMinutes.toDouble() / node.targetMinutes else 0.0
             maxOf(pRatio, mRatio).coerceIn(0.0, 1.0)
         }.average()
+        val academicReadinessRatio = if (adaptiveReadinessPercent != null && adaptiveReadinessPercent > 0) {
+            maxOf(mathProgress, adaptiveReadinessPercent / 100.0)
+        } else mathProgress
 
         return scholarships.map { sch ->
             val relDocs = documents.filter { it.scholarshipId == null || it.scholarshipId == sch.id }
@@ -108,13 +118,18 @@ object DynamicProfileEvaluator {
                     (it.localFileUri.isNullOrBlank() || (it.status != "READY" && it.status != "SUBMITTED"))
             }
 
-            // Verified applicant 5-semester baseline avg is 89.2 (final 90.0)
-            val applicantAvg = 89.2
+            // Verified applicant 5-semester baseline avg is 89.2 (90.0 if final diploma transcript verified in Vault)
+            val hasVerifiedDiploma = documents.any {
+                it.category == "ACADEMIC" &&
+                    (it.title.contains("ijazah", ignoreCase = true) || it.title.contains("diploma", ignoreCase = true)) &&
+                    !it.localFileUri.isNullOrBlank() && (it.status == "READY" || it.status == "SUBMITTED")
+            }
+            val applicantAvg = if (hasVerifiedDiploma) 90.0 else 89.2
             val avgScoreOk = sch.minAvgScore <= 0.0 || applicantAvg >= sch.minAvgScore
 
             val langOk = when {
                 sch.minIelts <= 0.0 && sch.minToeic <= 0 -> true
-                sch.minIelts > 0.0 && profile.verifiedIelts >= sch.minIelts -> true
+                sch.minIelts > 0.0 && effectiveIelts >= sch.minIelts -> true
                 sch.minToeic > 0 && profile.verifiedToeic >= sch.minToeic -> true
                 else -> false
             }
@@ -127,7 +142,7 @@ object DynamicProfileEvaluator {
             }
             if (!langOk) {
                 val reqParts = mutableListOf<String>()
-                if (sch.minIelts > 0.0) reqParts.add("IELTS >= ${sch.minIelts}")
+                if (sch.minIelts > 0.0) reqParts.add(if (ieltsExpired) "IELTS baru (skor lama kedaluwarsa)" else "IELTS >= ${sch.minIelts}")
                 if (sch.minToeic > 0) reqParts.add("TOEIC >= ${sch.minToeic}")
                 missingReasons.add("Belum unggah bukti ${reqParts.joinToString(" atau ")}")
             }
@@ -137,7 +152,7 @@ object DynamicProfileEvaluator {
 
             val gateMessage = if (eligibleNow) {
                 val extra = buildList {
-                    if (profile.verifiedIelts > 0.0) add("IELTS ${profile.verifiedIelts} terunggah")
+                    if (effectiveIelts > 0.0) add("IELTS $effectiveIelts terunggah")
                     if (profile.verifiedToeic > 0) add("TOEIC ${profile.verifiedToeic} terunggah")
                     if (profile.achievementBonusPoints > 0) add("+${profile.achievementBonusPoints} poin holistik")
                     if (hasPendingApostille) add("Perlu Apostille di Vault")
@@ -151,7 +166,7 @@ object DynamicProfileEvaluator {
             }
 
             val holisticRatio = (profile.achievementBonusPoints / 40.0).coerceIn(0.0, 1.0)
-            val readiness = ((docRatio * 0.55) + (mathProgress * 0.30) + (holisticRatio * 0.15)) * 100.0
+            val readiness = ((docRatio * 0.50) + (academicReadinessRatio * 0.35) + (holisticRatio * 0.15)) * 100.0
             val days = if (sch.deadlineEpoch > 0L) ((sch.deadlineEpoch - nowEpoch) / 86_400_000L) else -1L
 
             EvaluatedScholarship(

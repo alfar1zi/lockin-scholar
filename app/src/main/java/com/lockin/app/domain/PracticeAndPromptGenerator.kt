@@ -47,7 +47,7 @@ object PracticeAndPromptGenerator {
         seed: Long = System.nanoTime()
     ): PracticeProblem {
         val targetNode = preferredNodeId?.takeIf { it.isNotBlank() } ?: report.weakestNodeId
-        val raw = generateMathOrPhysicsProblem(targetNode, seed)
+        val raw = generateMathOrPhysicsProblem(targetNode, seed, report.recommendedDifficulty)
         val extraTip = report.coachingRules.firstOrNull() ?: report.adaptiveFocusNote
         return raw.copy(
             question = raw.question,
@@ -58,12 +58,13 @@ object PracticeAndPromptGenerator {
 
     fun generateMathOrPhysicsProblem(
         nodeId: String,
-        seed: Long = System.nanoTime()
+        seed: Long = System.nanoTime(),
+        difficulty: String = "STANDARD"
     ): PracticeProblem {
         val rng = Random(seed)
         val raw = when (nodeId) {
-            "math_b1_algebra" -> generateAlgebra(rng, nodeId)
-            "math_b2_functions" -> generateFunctions(rng, nodeId)
+            "math_b1_algebra" -> generateAlgebra(rng, nodeId, difficulty)
+            "math_b2_functions" -> generateFunctions(rng, nodeId, difficulty)
             "math_b3_trig" -> generateTrig(rng, nodeId)
             "math_b4_calculus" -> generateCalculus(rng, nodeId)
             "math_b5_sequences" -> generateSequences(rng, nodeId)
@@ -71,9 +72,9 @@ object PracticeAndPromptGenerator {
             "math_b7_matrices_vectors" -> generateMatrixVector(rng, nodeId)
             "math_b8_logic" -> generateLogic(rng, nodeId)
             "phys_mext_core" -> generatePhysics(rng, nodeId)
-            else -> generateAlgebra(rng, "math_b1_algebra")
+            else -> generateAlgebra(rng, "math_b1_algebra", difficulty)
         }
-        return enrichScaffolding(raw)
+        return enrichScaffolding(raw.copy(id = "${raw.id}_${rng.nextInt(100000)}"))
     }
 
     private fun enrichScaffolding(p: PracticeProblem): PracticeProblem {
@@ -90,11 +91,13 @@ object PracticeAndPromptGenerator {
         return p.copy(hints = autoHints, speakingFrame = autoFrame)
     }
 
-    private fun generateAlgebra(rng: Random, nodeId: String): PracticeProblem {
-        return when (rng.nextInt(3)) {
+    private fun generateAlgebra(rng: Random, nodeId: String, difficulty: String = "STANDARD"): PracticeProblem {
+        val isBeginner = difficulty == "ZERO_START" || difficulty == "FOUNDATION"
+        val variant = if (isBeginner) rng.nextInt(2) else rng.nextInt(3)
+        return when (variant) {
             0 -> {
-                val r1 = rng.nextInt(1, 7)
-                val r2 = rng.nextInt(r1 + 1, 10)
+                val r1 = rng.nextInt(1, if (isBeginner) 4 else 7)
+                val r2 = rng.nextInt(r1 + 1, if (isBeginner) 7 else 10)
                 val b = -(r1 + r2)
                 val c = r1 * r2
                 PracticeProblem(
@@ -153,10 +156,31 @@ object PracticeAndPromptGenerator {
         }
     }
 
-    private fun generateFunctions(rng: Random, nodeId: String): PracticeProblem {
-        val m = rng.nextInt(2, 6)
-        val c = rng.nextInt(1, 9)
-        val y = m * rng.nextInt(2, 8) + c
+    private fun generateFunctions(rng: Random, nodeId: String, difficulty: String = "STANDARD"): PracticeProblem {
+        val isBeginner = difficulty == "ZERO_START" || difficulty == "FOUNDATION"
+        val variant = if (isBeginner) 0 else rng.nextInt(3)
+        if (variant == 1) {
+            val h = rng.nextInt(1, 8)
+            val k = rng.nextInt(2, 12)
+            val a = rng.nextInt(2, 6)
+            val x = h + rng.nextInt(1, 5)
+            val fx = a * (x - h) * (x - h) + k
+            return PracticeProblem(
+                id = "fn_quad_${a}_${h}_${k}_$x",
+                nodeId = nodeId,
+                topicLabel = "Fungsi Kuadrat & Nilai Minimum",
+                question = "Diberikan f(x) = $a(x - $h)^2 + $k. Berapakah nilai minimum fungsi f(x) pada bilangan real? (cek juga f($x) = $fx)",
+                expectedNumericAnswer = k.toDouble(),
+                solutionSteps = listOf(
+                    "Karena $a > 0 dan (x - $h)^2 >= 0 untuk semua x real, nilai minimum tercapai saat x = $h.",
+                    "f($h) = $a(0)^2 + $k = $k."
+                ),
+                oralEnglishHint = "Since the squared term is non-negative and the leading coefficient is positive, the minimum occurs at vertex x = $h, giving $k."
+            )
+        }
+        val m = rng.nextInt(2, if (isBeginner) 6 else 9)
+        val c = rng.nextInt(1, 12)
+        val y = m * rng.nextInt(2, 10) + c
         val inv = (y - c).toDouble() / m.toDouble()
         return PracticeProblem(
             id = "fn_${m}_${c}_${y}",

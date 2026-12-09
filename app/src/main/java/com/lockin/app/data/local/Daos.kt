@@ -75,6 +75,9 @@ interface AchievementDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<AchievementEntity>)
 
+    @Query("SELECT * FROM achievements WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): AchievementEntity?
+
     @Query("DELETE FROM achievements WHERE id = :id")
     suspend fun deleteById(id: String)
 }
@@ -185,6 +188,9 @@ interface OralRecordingDao {
 
     @Query("DELETE FROM oral_recordings WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM oral_recordings WHERE id LIKE 'diag_%'")
+    suspend fun deleteDiagnosticSeeds()
 }
 
 @Dao
@@ -203,6 +209,9 @@ interface PracticeAttemptDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<PracticeAttemptEntity>)
+
+    @Query("DELETE FROM practice_attempts WHERE difficulty = 'DIAGNOSTIC' OR id LIKE 'diag_%'")
+    suspend fun deleteDiagnosticSeeds()
 }
 
 @Dao

@@ -38,7 +38,9 @@ object WeaknessAndAdaptiveEngine {
         masteryNodes: List<MasteryNodeEntity>
     ): WeaknessReport {
         val writingIds = setOf("eng_academic_writing", "eng_writing_academic")
-        val sortedOral = oralRecordings.sortedByDescending { it.createdAtEpoch }
+        val sortedOralAll = oralRecordings.sortedByDescending { it.createdAtEpoch }
+        // Exclude synthetic diagnostic self-rating seeds (empty filePath) from real acoustic DSP averages
+        val sortedOral = sortedOralAll.filter { it.filePath.isNotBlank() || !it.id.startsWith("diag_") }
         val sortedAttempts = practiceAttempts.sortedByDescending { it.createdAtEpoch }
         val stemAttempts = sortedAttempts.filter { it.nodeId !in writingIds }
         val writingAttempts = sortedAttempts.filter { it.nodeId in writingIds }
@@ -46,8 +48,8 @@ object WeaknessAndAdaptiveEngine {
         val oralScores = evaluateOralDimensions(sortedOral)
         val writtenScores = evaluateWrittenDimensions(stemAttempts, writingAttempts)
 
-        // Identify weakest written/exam node using recency-weighted accuracy, relapse penalty, solve latency, & progress
-        val examNodes = masteryNodes.filter { it.trackType == "SCHOLARSHIP" && it.pillar in setOf("MATH", "PHYSICS", "ENGLISH") }
+        // Restrict weakest STEM exam node to MATH/PHYSICS (the pillars PracticeAndPromptGenerator actually serves)
+        val examNodes = masteryNodes.filter { it.trackType == "SCHOLARSHIP" && it.pillar in setOf("MATH", "PHYSICS") }
         val attemptsByNode = stemAttempts.groupBy { it.nodeId }
 
         val rankedWeakNode = examNodes.minByOrNull { node ->
@@ -119,21 +121,40 @@ object WeaknessAndAdaptiveEngine {
         }
 
         if (writingAttempts.isNotEmpty()) {
-            val lowComplex = writingAttempts.count { it.errorTag == "WR_LOW_COMPLEX_SENTENCE" }
+            fun hasWrTag(att: PracticeAttemptEntity, code: String): Boolean =
+                att.errorTag == code || att.recognizedWorkflowNote.contains(code)
+
+            val lowComplex = writingAttempts.count { hasWrTag(it, "WR_LOW_COMPLEX_SENTENCE") }
             if (lowComplex >= 1) {
                 patterns.add("Writing: kurang memakai complex sentences (${lowComplex}x sesi). Latih klausa 'Although...', 'Whereas...', dan ', which...'.")
             }
-            val noContrast = writingAttempts.count { it.errorTag == "WR_NO_CONTRAST_LINK" }
+            val noContrast = writingAttempts.count { hasWrTag(it, "WR_NO_CONTRAST_LINK") || hasWrTag(it, "WR_COHESION") }
             if (noContrast >= 1) {
-                patterns.add("Writing: argumen masih 1 arah tanpa konektor kontras ('However', 'In contrast') di ${noContrast}x sesi.")
+                patterns.add("Writing: konektor logika/kontras ('However', 'Consequently') masih kurang di ${noContrast}x sesi.")
             }
-            val informalWr = writingAttempts.count { it.errorTag == "WR_INFORMAL_REGISTER" || it.scratchpadErases > 0 }
+            val informalWr = writingAttempts.count { hasWrTag(it, "WR_INFORMAL_REGISTER") || it.scratchpadErases > 0 }
             if (informalWr >= 1) {
                 patterns.add("Writing: masih muncul register informal/kontraksi di ${informalWr}x sesi.")
             }
-            val repWr = writingAttempts.count { it.errorTag == "WR_WORD_REPETITION" }
+            val repWr = writingAttempts.count { hasWrTag(it, "WR_WORD_REPETITION") }
             if (repWr >= 1) {
                 patterns.add("Writing: pengulangan kata terlalu tinggi (${repWr}x sesi). Latih parafrasa sinonim akademik.")
+            }
+            val paraWr = writingAttempts.count { hasWrTag(it, "WR_PARAGRAPH_STRUCTURE") }
+            if (paraWr >= 1) {
+                patterns.add("Writing: struktur paragraf / overview-thesis belum utuh di ${paraWr}x sesi.")
+            }
+            val hedgeWr = writingAttempts.count { hasWrTag(it, "WR_NO_HEDGING") }
+            if (hedgeWr >= 1) {
+                patterns.add("Writing: kurang hedging akademik ('suggests', 'likely') atau bukti konkret di ${hedgeWr}x sesi.")
+            }
+            val rhythmWr = writingAttempts.count { hasWrTag(it, "WR_SENTENCE_RHYTHM") }
+            if (rhythmWr >= 1) {
+                patterns.add("Writing: variasi panjang kalimat monoton/terlalu panjang di ${rhythmWr}x sesi.")
+            }
+            val mechWr = writingAttempts.count { hasWrTag(it, "WR_MECHANICS") }
+            if (mechWr >= 1) {
+                patterns.add("Writing: ditemukan koreksi grammar (a/an, SVA, kapitalisasi) di ${mechWr}x sesi.")
             }
         }
 
@@ -319,9 +340,24 @@ object WeaknessAndAdaptiveEngine {
         val speedScore = (100 - ((avgSec - 25.0).coerceAtLeast(0.0) * 0.9)).toInt().coerceIn(20, 98)
 
         val withCanvas = attempts.filter { it.scratchpadStrokes > 0 }
-        val workflowScore = if (withCanvas.isEmpty()) 50 else {
+        val workflowDim = if (withCanvas.isEmpty()) {
+            DimensionScore(
+                key = "workflow",
+                label = "Efisiensi Canvas",
+                score = 0,
+                status = "BELUM DIUJI",
+                finding = "Aktifkan Canvas saat mengerjakan soal agar langkah pengerjaan tercatat."
+            )
+        } else {
             val avgErases = weightedAverage(withCanvas.map { it.scratchpadErases.toDouble() })
-            (92 - (avgErases * 11.0)).toInt().coerceIn(25, 96)
+            val wfScore = (92 - (avgErases * 11.0)).toInt().coerceIn(25, 96)
+            DimensionScore(
+                key = "workflow",
+                label = "Efisiensi Canvas",
+                score = wfScore,
+                status = scoreTag(wfScore),
+                finding = "Terdeteksi ${withCanvas.size} sesi coretan dengan rata-rata ${"%.1f".format(avgErases)}x hapus ulang."
+            )
         }
 
         val trendSuffix = if (attempts.size >= 4) {
@@ -351,14 +387,7 @@ object WeaknessAndAdaptiveEngine {
                 finding = if (avgSec > 55.0) "Rata-rata terkini ${avgSec.toInt()} detik/soal (target <45 dtk). Latih eliminasi langsung tanpa menulis berulang."
                 else "Kecepatan bagus (${avgSec.toInt()} detik/soal)."
             ),
-            DimensionScore(
-                key = "workflow",
-                label = "Efisiensi Canvas",
-                score = workflowScore,
-                status = scoreTag(workflowScore),
-                finding = if (withCanvas.isEmpty()) "Aktifkan Canvas saat mengerjakan soal agar langkah pengerjaan tercatat."
-                else "Terdeteksi ${withCanvas.size} sesi coretan dengan rata-rata ${"%.1f".format(weightedAverage(withCanvas.map { it.scratchpadErases.toDouble() }))}x hapus ulang."
-            ),
+            workflowDim,
             writingDim
         )
     }

@@ -42,6 +42,8 @@ data class AcademicWritingEvaluation(
     val informalFlags: List<String>,
     val subSkills: List<WritingSubSkillDiagnosis> = emptyList(),
     val primaryWeaknessTag: String = "",
+    val weakTagCodes: List<String> = emptyList(),
+    val grammarErrorFlags: List<String> = emptyList(),
     val strengths: List<String>,
     val revisionActions: List<String>,
     val passedTarget: Boolean
@@ -206,6 +208,50 @@ object AcademicWritingEvaluator {
             modelOpening = "The data illustrates the localization error of two navigation approaches measured across a 60-second trial. Overall, whereas standalone IMU drift escalated dramatically over time, combining IMU measurements with camera fusion maintained stable accuracy."
         ),
         WritingPrompt(
+            id = "wr_ielts1_2",
+            track = "IELTS_TASK1",
+            label = "IELTS Task 1 · PID Control Response",
+            prompt = "Summarize the key trends comparing three drone altitude controllers after a 2.0m step input: P-only oscillated with 28.5% overshoot and 4.8s settling time, PD reduced overshoot to 9.2% (2.1s settling), while tuned PID reached 3.4% overshoot and 1.4s settling with 0.02m steady-state error.",
+            targetWords = 150,
+            starterWords = 85,
+            topicKeywords = listOf("controller", "overshoot", "settling", "pid", "error", "altitude", "drone", "reduced", "stable", "comparison"),
+            structureSlots = listOf(
+                "1. Paraphrase: Jelaskan ketiga konfigurasi kontroler (P, PD, PID) pada respons ketinggian drone.",
+                "2. Overview: Sorot penurunan overshoot dan waktu stabilisasi secara drastis pada PID.",
+                "3. Detail 1: Angka P-only (28.5% overshoot, 4.8s) dibanding PD (9.2%, 2.1s).",
+                "4. Detail 2: Kinerja PID tertala (3.4% overshoot, 1.4s, error steady-state 0.02m)."
+            ),
+            phraseBank = listOf(
+                "The experimental data compares the transient response of...",
+                "Overall, adding derivative and integral terms substantially lowered...",
+                "Specifically, the proportional-only controller exhibited...",
+                "By comparison, the tuned PID configuration converged in..."
+            ),
+            modelOpening = "The experimental results compare the step-response performance of three altitude controllers tested on a quadrotor platform. Overall, introducing derivative and integral feedback markedly reduced both overshoot and settling time."
+        ),
+        WritingPrompt(
+            id = "wr_ielts1_3",
+            track = "IELTS_TASK1",
+            label = "IELTS Task 1 · Robot Payload & Endurance",
+            prompt = "Describe the relationship between sensor payload and flight endurance across four autonomous quadrotor setups: 0.2kg payload yielded 34.5 minutes, 0.5kg yielded 27.2 minutes, 1.0kg dropped to 18.6 minutes, and 1.5kg dropped sharply to 11.4 minutes.",
+            targetWords = 145,
+            starterWords = 80,
+            topicKeywords = listOf("payload", "endurance", "flight", "minutes", "dropped", "quadrotor", "sensor", "weight", "decrease", "trend"),
+            structureSlots = listOf(
+                "1. Paraphrase: Hubungan beban sensor (kg) terhadap durasi terbang (menit) di 4 konfigurasi.",
+                "2. Overview: Tren penurunan non-linear yang makin tajam saat beban melewati 1.0kg.",
+                "3. Detail 1: Rentang beban ringan (0.2kg -> 34.5 mnt; 0.5kg -> 27.2 mnt).",
+                "4. Detail 2: Penurunan curam pada beban berat (1.0kg -> 18.6 mnt; 1.5kg -> 11.4 mnt)."
+            ),
+            phraseBank = listOf(
+                "The figures illustrate how increasing onboard payload affects...",
+                "Overall, flight endurance declined consistently as mass increased...",
+                "Between 0.2kg and 0.5kg, endurance fell moderately from...",
+                "However, once payload reached 1.5kg, flight time contracted sharply to..."
+            ),
+            modelOpening = "The data outlines how onboard sensor payload influences the flight endurance of an autonomous quadrotor across four weight configurations. Overall, flight duration fell steadily with additional mass, with the steepest decline occurring above 1.0kg."
+        ),
+        WritingPrompt(
             id = "wr_research_1",
             track = "RESEARCH",
             label = "Research Abstract · Perception & Control",
@@ -283,33 +329,43 @@ object AcademicWritingEvaluator {
         val paragraphs = trimmed.split(Regex("\\n\\s*\\n+")).map { it.trim() }.filter { it.isNotBlank() }
         val paragraphCount = paragraphs.size.coerceAtLeast(1)
 
-        val rawSentences = trimmed.split(Regex("[.!?]+")).map { it.trim() }.filter { it.isNotBlank() }
+        val rawSentences = splitSentencesSafely(trimmed)
         val sentenceCount = rawSentences.size.coerceAtLeast(1)
 
-        val wordTokens = Regex("[a-zA-Z0-9']+").findAll(trimmed.lowercase()).map { it.value }.toList()
+        val wordTokens = Regex("[a-zA-Z0-9']+(?:\\.[0-9]+)?").findAll(trimmed.lowercase()).map { it.value }.toList()
         val wordCount = wordTokens.size
         val lower = trimmed.lowercase()
 
         val effectiveTarget = if (isZeroStart) prompt.starterWords else prompt.targetWords
 
-        // Sentence-level analysis (Complex Sentences, Rhythm, Mechanics)
-        val sentLengths = rawSentences.map { s -> Regex("[a-zA-Z0-9']+").findAll(s).count() }.filter { it > 0 }
+        // Sentence-level analysis (Complex Sentences, Rhythm, Grammar & Mechanics)
+        val sentLengths = rawSentences.map { s -> Regex("[a-zA-Z0-9']+(?:\\.[0-9]+)?").findAll(s).count() }.filter { it > 0 }
         val avgSentLen = if (sentLengths.isEmpty()) 0.0 else sentLengths.average()
         val sentStd = if (sentLengths.size < 2) 0.0 else {
             val v = sentLengths.map { (it - avgSentLen) * (it - avgSentLen) }.average()
             sqrt(v)
         }
+        val strongSubordinators = setOf(
+            "although", "whereas", "while", "because", "unless", "whenever",
+            "even though", "provided that", "so that", "which", "whose"
+        )
         val complexSentences = rawSentences.count { sent ->
-            val toks = Regex("[a-zA-Z']+").findAll(sent.lowercase()).map { it.value }.toList()
-            toks.size >= 10 && toks.any { it in subordinateMarkers }
+            val sLow = sent.lowercase()
+            val toks = Regex("[a-zA-Z']+").findAll(sLow).map { it.value }.toList()
+            val startsWithSub = strongSubordinators.any { sLow.startsWith("$it ") }
+            val hasSecondClause = sent.contains(",") || toks.size >= 14
+            val hasStrongSub = strongSubordinators.any { containsPhrase(sLow, it) } && (!startsWithSub || hasSecondClause)
+            val hasIfClause = containsPhrase(sLow, "if") && (sent.contains(",") || containsPhrase(sLow, "then") || toks.size >= 12)
+            toks.size >= 10 && (hasStrongSub || hasIfClause)
         }
         val complexRatio = complexSentences.toDouble() / sentenceCount.toDouble()
         val runOnCount = sentLengths.count { it > 38 }
         val shortChoppyCount = sentLengths.count { it < 9 }
         val uncapitalizedStarts = rawSentences.count { s ->
-            val firstLetter = s.firstOrNull { it.isLetter() }
-            firstLetter != null && firstLetter.isLowerCase()
+            val firstNonWs = s.firstOrNull { !it.isWhitespace() && it != '"' && it != '(' && it != '\'' }
+            firstNonWs != null && firstNonWs.isLetter() && firstNonWs.isLowerCase()
         }
+        val grammarErrors = detectGrammarIssues(rawSentences, lower)
 
         // Connector axes
         val usedContrast = contrastLinks.filter { containsPhrase(lower, it) }
@@ -319,10 +375,11 @@ object AcademicWritingEvaluator {
         val allConnectors = (usedContrast + usedCause + usedAddition + usedExample).distinct()
         val categoriesCovered = listOf(usedContrast, usedCause, usedAddition, usedExample).count { it.isNotEmpty() }
 
-        // Lexical variety + exact over-repeated content words
-        val contentWords = wordTokens.filter { it.length >= 4 && it !in stopWords && !it.all(Char::isDigit) }
+        // Lexical variety (Guiraud index corrects Heaps' law bias on longer 250-word essays)
+        val contentWords = wordTokens.filter { it.length >= 4 && it !in stopWords && !it.first().isDigit() }
         val uniqueContent = contentWords.toSet()
         val ttr = if (contentWords.isEmpty()) 0.0 else uniqueContent.size.toDouble() / contentWords.size.toDouble()
+        val guiraud = if (contentWords.isEmpty()) 0.0 else uniqueContent.size.toDouble() / sqrt(contentWords.size.toDouble())
         val freqMap = contentWords.groupingBy { it }.eachCount()
         val repeatedWords = freqMap.entries
             .filter { it.value >= 4 || (wordCount >= 60 && it.value.toDouble() / contentWords.size.coerceAtLeast(1) > 0.09 && it.value >= 3) }
@@ -334,12 +391,14 @@ object AcademicWritingEvaluator {
         val informalHits = informalPatterns.filter { (pat, _) -> containsPhrase(lower, pat) }
         val hedgingHits = hedgingTerms.filter { containsPhrase(lower, it) }
         val overclaimHits = absoluteOverclaims.filter { containsPhrase(lower, it) }
-        val hasNumericOrConcreteExample = Regex("\\b\\d+(?:\\.\\d+)?%?\\b").containsMatchIn(lower) || usedExample.isNotEmpty()
+        val hasNumericOrConcreteExample = Regex("\\b\\d+(?:\\.\\d+)?(?:%|m|s|kg|hz|ms|km|cm|mm|db|v|w)\\b").containsMatchIn(lower) ||
+            Regex("\\b(?!19\\d\\d\\b|20\\d\\d\\b)\\d+\\.\\d+\\b").containsMatchIn(lower) ||
+            usedExample.isNotEmpty()
         val hasThesisOrSummary = thesisConclusionMarkers.any { containsPhrase(lower, it) }
 
         // 4 Core IELTS Band Scores (0-100)
         val lengthRatio = (wordCount.toDouble() / effectiveTarget.coerceAtLeast(50)).coerceIn(0.0, 1.15)
-        val topicHits = prompt.topicKeywords.count { kw -> lower.contains(kw.lowercase()) }
+        val topicHits = prompt.topicKeywords.count { kw -> Regex("\\b${Regex.escape(kw.lowercase())}\\w*\\b").containsMatchIn(lower) }
         val topicRatio = (topicHits.toDouble() / 4.0).coerceIn(0.0, 1.0)
         val minParas = if (prompt.track == "IELTS_TASK2" && !isZeroStart) 3 else 2
         val paraBonus = if (paragraphCount >= minParas) 1.0 else if (paragraphCount == 1 && wordCount >= 90) 0.55 else 0.75
@@ -350,10 +409,10 @@ object AcademicWritingEvaluator {
             (if (paragraphCount >= 2) 6.0 else -8.0)
         val cohesionScore = cohesionRaw.roundToInt().coerceIn(20, 96)
 
-        val ttrScore = ((ttr - 0.35) / 0.35).coerceIn(0.0, 1.0) * 30.0
+        val richnessScore = (((guiraud - 3.2) / 3.0).coerceIn(0.0, 1.0) * 18.0) + (((ttr - 0.35) / 0.35).coerceIn(0.0, 1.0) * 12.0)
         val awlScore = (awlHits.size.coerceAtMost(10) / 10.0) * 44.0
         val lexPenalty = (informalHits.size * 8.0) + (repeatedWords.size * 5.0)
-        val lexicalScore = (24.0 + ttrScore + awlScore - lexPenalty).roundToInt().coerceIn(20, 96)
+        val lexicalScore = (24.0 + richnessScore + awlScore - lexPenalty).roundToInt().coerceIn(20, 96)
 
         val lenSweetScore = when {
             avgSentLen in 13.0..24.0 -> 30.0
@@ -362,7 +421,7 @@ object AcademicWritingEvaluator {
         }
         val complexScore = (complexRatio / 0.55).coerceIn(0.0, 1.0) * 36.0
         val varietyScore = (sentStd / 6.0).coerceIn(0.0, 1.0) * 20.0
-        val mechPenalty = (runOnCount * 8.0) + (uncapitalizedStarts * 4.0)
+        val mechPenalty = (runOnCount * 8.0) + (uncapitalizedStarts * 4.0) + (grammarErrors.size * 6.0)
         val grammarScore = (14.0 + lenSweetScore + complexScore + varietyScore - mechPenalty)
             .roundToInt().coerceIn(20, 96)
 
@@ -455,7 +514,11 @@ object AcademicWritingEvaluator {
                         awlHits.size < 3 -> "Kosakata akademik/STEM masih minim (${awlHits.size} kata)."
                         else -> "Kosakata presisi tinggi (${awlHits.take(4).joinToString()}) tanpa pengulangan mengganggu."
                     },
-                    howToFix = "Gunakan sinonim/parafrasa (mis. 'robot' -> 'autonomous platform / robotic system'; 'error' -> 'deviation / drift')."
+                    howToFix = if (repeatedWords.isNotEmpty()) {
+                        "Parafrasa kata yang berulang (${repeatedWords.first()}) memakai sinonim akademik atau rujukan ('this approach', 'such systems', 'the former')."
+                    } else {
+                        "Tambahkan istilah presisi akademik (mis. 'mitigate', 'substantial', 'demonstrate', 'architecture') agar skor Lexical Resource naik ke Band 7."
+                    }
                 )
             )
 
@@ -514,25 +577,37 @@ object AcademicWritingEvaluator {
                         !hasNumericOrConcreteExample -> "Argumen masih abstrak tanpa contoh konkret atau angka pembanding."
                         else -> "Tulisan objektif dengan dukungan bukti dan hedging ilmiah yang tepat."
                     },
-                    howToFix = "Ganti klaim absolut ('always works') -> 'tends to maintain stability under typical conditions' + beri 1 contoh spesifik."
+                    howToFix = if (overclaimHits.isNotEmpty()) {
+                        "Ganti klaim absolut ('${overclaimHits.first()}') dengan hedging akademik ('tends to', 'generally', 'suggests that') + dukung dengan 1 data/contoh."
+                    } else {
+                        "Tambahkan 1 hedging akademik ('may', 'likely', 'suggests') dan 1 contoh atau angka pembanding yang spesifik."
+                    }
                 )
             )
 
-            // 8. Mechanics (Capitalization / Punctuation)
+            // 8. Grammar & Mechanics (Article, SVA, Modals, Capitalization, Punctuation)
+            val mechOk = uncapitalizedStarts == 0 && grammarErrors.isEmpty() && trimmed.last() in setOf('.', '!', '?')
             add(
                 WritingSubSkillDiagnosis(
                     code = "WR_MECHANICS",
-                    title = "Mekanik Kalimat & Tanda Baca",
-                    status = if (uncapitalizedStarts == 0 && trimmed.last() in setOf('.', '!', '?')) "KUAT" else "KURANG",
-                    metricLabel = if (uncapitalizedStarts == 0) "Rapi" else "$uncapitalizedStarts huruf awal kecil",
-                    diagnosis = if (uncapitalizedStarts > 0) {
-                        "Ditemukan $uncapitalizedStarts kalimat diawali huruf kecil setelah titik."
-                    } else if (trimmed.last() !in setOf('.', '!', '?')) {
-                        "Kalimat terakhir belum ditutup tanda titik."
-                    } else {
-                        "Kapitalisasi awal kalimat dan penutupan tanda baca sudah rapi."
+                    title = "Tata Bahasa & Mekanik Kalimat",
+                    status = if (mechOk) "KUAT" else if (grammarErrors.size >= 2 || uncapitalizedStarts >= 2) "KURANG" else "CUKUP",
+                    metricLabel = when {
+                        grammarErrors.isNotEmpty() -> "${grammarErrors.size} koreksi grammar"
+                        uncapitalizedStarts > 0 -> "$uncapitalizedStarts huruf awal kecil"
+                        else -> "Rapi"
                     },
-                    howToFix = "Selalu periksa ulang huruf kapital di awal setiap kalimat dan akhiri paragraf dengan tanda titik."
+                    diagnosis = when {
+                        grammarErrors.isNotEmpty() -> "Terdeteksi potensi salah grammar: ${grammarErrors.take(2).joinToString("; ")}."
+                        uncapitalizedStarts > 0 -> "Ditemukan $uncapitalizedStarts kalimat diawali huruf kecil setelah titik."
+                        trimmed.last() !in setOf('.', '!', '?') -> "Kalimat terakhir belum ditutup tanda titik."
+                        else -> "Kapitalisasi, tanda baca, artikel a/an, dan kesesuaian subjek-verba sudah rapi."
+                    },
+                    howToFix = if (grammarErrors.isNotEmpty()) {
+                        "Perbaiki langsung: ${grammarErrors.first()}. Cek ulang kesesuaian singular/plural dan artikel a/an."
+                    } else {
+                        "Selalu periksa ulang huruf kapital di awal kalimat dan akhiri setiap paragraf dengan tanda titik."
+                    }
                 )
             )
         }
@@ -540,6 +615,7 @@ object AcademicWritingEvaluator {
         // Prioritize weak sub-skills to surface exact actionable coaching
         val weakSubSkills = subSkills.filter { it.status == "KURANG" }
         val primaryTag = weakSubSkills.firstOrNull()?.code ?: "WR_SOLID"
+        val allWeakCodes = weakSubSkills.map { it.code }
 
         val strengths = subSkills
             .filter { it.status == "KUAT" }
@@ -570,10 +646,67 @@ object AcademicWritingEvaluator {
             informalFlags = informalHits.map { it.first },
             subSkills = subSkills,
             primaryWeaknessTag = primaryTag,
+            weakTagCodes = allWeakCodes,
+            grammarErrorFlags = grammarErrors,
             strengths = strengths,
             revisionActions = actions,
             passedTarget = passed
         )
+    }
+
+    private fun splitSentencesSafely(text: String): List<String> {
+        // Protect decimal numbers (0.2m, 8.4) and common academic abbreviations (e.g., i.e., vs., et al., Fig., Dr.)
+        val abbrevProtected = text
+            .replace(Regex("(?i)\\b(e\\.g|i\\.e|vs|fig|dr|prof|mr|ms|no|approx|et al)\\."), "$1<DOT>")
+            .replace(Regex("(\\d)\\.(\\d)"), "$1<DOT>$2")
+        return abbrevProtected
+            .split(Regex("[.!?]+(?:\\s+|$)"))
+            .map { it.replace("<DOT>", ".").trim() }
+            .filter { it.isNotBlank() }
+    }
+
+    private fun detectGrammarIssues(sentences: List<String>, lower: String): List<String> {
+        val issues = mutableListOf<String>()
+        // Article a/an mismatch (excluding common silent-h / u-sound exceptions like university, user, unit, unique, hour, honest)
+        val badA = Regex("\\ba\\s+([aeiou][a-z]{2,})\\b").find(lower)
+        if (badA != null) {
+            val w = badA.groupValues[1]
+            if (!w.startsWith("uni") && !w.startsWith("use") && !w.startsWith("eu") && !w.startsWith("one")) {
+                issues.add("'a $w' -> gunakan 'an $w'")
+            }
+        }
+        val badAn = Regex("\\ban\\s+([bcdfgjklmnpqrstvwxyz][a-z]{2,})\\b").find(lower)
+        if (badAn != null) {
+            val w = badAn.groupValues[1]
+            if (!w.startsWith("hour") && !w.startsWith("honest") && !w.startsWith("honor")) {
+                issues.add("'an $w' -> gunakan 'a $w'")
+            }
+        }
+        // Basic subject-verb agreement mistakes
+        val pluralIs = Regex("\\b(robots|sensors|systems|students|governments|researchers|methods|results|data points)\\s+is\\b").find(lower)
+        if (pluralIs != null) {
+            issues.add("'${pluralIs.value}' -> subjek jamak memakai 'are'")
+        }
+        val singularAre = Regex("\\b(it|this system|this method|this approach|the robot|the sensor)\\s+are\\b").find(lower)
+        if (singularAre != null) {
+            issues.add("'${singularAre.value}' -> subjek tunggal memakai 'is'")
+        }
+        // Modal verb followed by past/gerund form
+        val badModal = Regex("\\b(can|could|may|might|must|should|will|would)\\s+(worked|helped|reduced|increased|improved|growing|using|making)\\b").find(lower)
+        if (badModal != null) {
+            issues.add("'${badModal.value}' -> setelah modal verb gunakan bentuk dasar (infinitive tanpa -ed/-ing)")
+        }
+        // Subordinator fragment without main clause
+        val frag = sentences.firstOrNull { s ->
+            val sl = s.lowercase().trim()
+            val startsSub = sl.startsWith("because ") || sl.startsWith("although ") || sl.startsWith("whereas ")
+            val wc = Regex("[a-zA-Z']+").findAll(sl).count()
+            startsSub && !s.contains(",") && wc < 13
+        }
+        if (frag != null) {
+            issues.add("Fragmen klausa ('${frag.take(36)}...') belum punya klausa utama setelah koma")
+        }
+        return issues.take(4)
     }
 
     private fun containsPhrase(lowerText: String, phrase: String): Boolean {

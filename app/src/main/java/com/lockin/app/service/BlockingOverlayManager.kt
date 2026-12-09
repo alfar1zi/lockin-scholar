@@ -18,7 +18,9 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import com.lockin.app.MainActivity
+import com.lockin.app.R
 import com.lockin.app.domain.BlockDecisionReason
 import com.lockin.app.domain.StrictModeChallengeGenerator
 
@@ -27,6 +29,8 @@ class BlockingOverlayManager(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var overlayView: View? = null
     private var cooldownTimer: CountDownTimer? = null
+
+    fun isShowing(): Boolean = overlayView != null
 
     fun show(
         blockedPackage: String,
@@ -41,9 +45,15 @@ class BlockingOverlayManager(private val context: Context) {
 
         val density = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
+        val fontBold = runCatching { ResourcesCompat.getFont(context, R.font.inter_bold) }.getOrNull() ?: Typeface.DEFAULT_BOLD
+        val fontSemi = runCatching { ResourcesCompat.getFont(context, R.font.inter_semibold) }.getOrNull() ?: Typeface.DEFAULT_BOLD
+        val fontRegular = runCatching { ResourcesCompat.getFont(context, R.font.inter_regular) }.getOrNull() ?: Typeface.DEFAULT
 
         val root = ScrollView(context).apply {
-            setBackgroundColor(Color.parseColor("#FAF4F5F0"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#F7F8F3"), Color.parseColor("#E9EDE4"))
+            )
             isFillViewport = true
             isFocusableInTouchMode = true
             setOnKeyListener { _, keyCode, event ->
@@ -58,10 +68,24 @@ class BlockingOverlayManager(private val context: Context) {
             }
         }
 
+        val outer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(48), dp(20), dp(36))
+        }
+
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(48), dp(24), dp(36))
+            setPadding(dp(24), dp(28), dp(24), dp(24))
+            elevation = dp(12).toFloat()
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#FFFFFF"), Color.parseColor("#F7F8F4"))
+            ).apply {
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(1), Color.parseColor("#DCE0D5"))
+            }
         }
 
         val badge = TextView(context).apply {
@@ -71,18 +95,23 @@ class BlockingOverlayManager(private val context: Context) {
                 BlockDecisionReason.QUOTA_EXCEEDED -> "KUOTA HARIAN HABIS"
             }
             setTextColor(Color.parseColor("#4A6B5D"))
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = 11.5f
+            typeface = fontSemi
             gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E1EAE5"))
+                cornerRadius = dp(50).toFloat()
+            }
+            setPadding(dp(14), dp(6), dp(14), dp(6))
         }
 
         val headline = TextView(context).apply {
             text = "$appLabel diblokir sementara"
             setTextColor(Color.parseColor("#1F2620"))
-            textSize = 24f
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = 23f
+            typeface = fontBold
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(8))
+            setPadding(0, dp(16), 0, dp(8))
         }
 
         val sub = TextView(context).apply {
@@ -93,20 +122,25 @@ class BlockingOverlayManager(private val context: Context) {
             }
             setTextColor(Color.parseColor("#5D695F"))
             textSize = 14f
+            typeface = fontRegular
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(24))
         }
 
         val returnBtn = Button(context).apply {
             text = "Kembali ke Lock-In OS"
+            isAllCaps = false
             setTextColor(Color.parseColor("#FAFBF8"))
             textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#4A6B5D"))
-                cornerRadius = dp(18).toFloat()
+            typeface = fontSemi
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#587B6C"), Color.parseColor("#3F5D50"))
+            ).apply {
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
             }
-            setPadding(dp(22), dp(14), dp(22), dp(14))
+            setPadding(dp(24), dp(14), dp(24), dp(14))
             setOnClickListener {
                 dismiss()
                 val homeIntent = Intent(context, MainActivity::class.java).apply {
@@ -119,13 +153,15 @@ class BlockingOverlayManager(private val context: Context) {
         val challengeContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(dp(16), dp(20), dp(16), dp(16))
+            setPadding(dp(8), dp(20), dp(8), dp(8))
         }
 
         val unlockBtn = Button(context).apply {
             text = if (strictModeEnabled) "Buka Darurat 5 Menit (Strict Challenge)" else "Buka 5 Menit"
+            isAllCaps = false
             setTextColor(Color.parseColor("#5D695F"))
             textSize = 13f
+            typeface = fontSemi
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(dp(12), dp(14), dp(12), dp(12))
         }
@@ -140,6 +176,8 @@ class BlockingOverlayManager(private val context: Context) {
             val cooldownText = TextView(context).apply {
                 setTextColor(Color.parseColor("#7D6652"))
                 textSize = 13f
+                typeface = fontSemi
+                fontFeatureSettings = "tnum"
                 gravity = Gravity.CENTER
                 setPadding(0, 0, 0, dp(12))
             }
@@ -149,12 +187,14 @@ class BlockingOverlayManager(private val context: Context) {
                     text = ch.prompt
                     setTextColor(Color.parseColor("#1F2620"))
                     textSize = 13f
+                    typeface = fontRegular
                     setPadding(0, dp(8), 0, dp(4))
                 }
                 val et = EditText(context).apply {
                     hint = "Jawaban angka..."
                     setHintTextColor(Color.parseColor("#8C978E"))
                     setTextColor(Color.parseColor("#1F2620"))
+                    typeface = fontRegular
                     inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
                     background = GradientDrawable().apply {
                         setColor(Color.parseColor("#FAFBF8"))
@@ -170,11 +210,14 @@ class BlockingOverlayManager(private val context: Context) {
             val statusText = TextView(context).apply {
                 setTextColor(Color.parseColor("#A8544E"))
                 textSize = 12f
+                typeface = fontRegular
                 setPadding(0, dp(8), 0, dp(8))
             }
             val verifyBtn = Button(context).apply {
                 text = "Tunggu Cooldown..."
+                isAllCaps = false
                 isEnabled = false
+                typeface = fontSemi
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#A8544E"))
@@ -222,7 +265,8 @@ class BlockingOverlayManager(private val context: Context) {
         container.addView(returnBtn)
         container.addView(unlockBtn)
         container.addView(challengeContainer)
-        root.addView(container)
+        outer.addView(container)
+        root.addView(outer)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,

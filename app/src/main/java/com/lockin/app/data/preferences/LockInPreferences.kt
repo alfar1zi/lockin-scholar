@@ -46,7 +46,12 @@ data class LockInSettings(
     val lastBackupNote: String = "",
     val darkModeEnabled: Boolean = false,
     val diagnosticCompleted: Boolean = false,
-    val lastPlannedDateWib: String = ""
+    val lastPlannedDateWib: String = "",
+    val initialSeedDone: Boolean = false,
+    val lastNotifiedUpdateTag: String = "",
+    val lastUpdateEtag: String = "",
+    val pendingUpdateTag: String = "",
+    val pendingUpdateApkPath: String = ""
 )
 
 class LockInPreferences(private val context: Context) {
@@ -80,6 +85,11 @@ class LockInPreferences(private val context: Context) {
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
         val DIAGNOSTIC_COMPLETED = booleanPreferencesKey("diagnostic_completed")
         val LAST_PLANNED_DATE_WIB = stringPreferencesKey("last_planned_date_wib")
+        val INITIAL_SEED_DONE = booleanPreferencesKey("initial_seed_done")
+        val LAST_NOTIFIED_UPDATE_TAG = stringPreferencesKey("last_notified_update_tag")
+        val LAST_UPDATE_ETAG = stringPreferencesKey("last_update_etag")
+        val PENDING_UPDATE_TAG = stringPreferencesKey("pending_update_tag")
+        val PENDING_UPDATE_APK_PATH = stringPreferencesKey("pending_update_apk_path")
     }
 
     val settingsFlow: Flow<LockInSettings> = context.lockInDataStore.data.map { prefs ->
@@ -112,7 +122,12 @@ class LockInPreferences(private val context: Context) {
             lastBackupNote = prefs[Keys.LAST_BACKUP_NOTE] ?: "",
             darkModeEnabled = prefs[Keys.DARK_MODE] ?: false,
             diagnosticCompleted = prefs[Keys.DIAGNOSTIC_COMPLETED] ?: false,
-            lastPlannedDateWib = prefs[Keys.LAST_PLANNED_DATE_WIB] ?: ""
+            lastPlannedDateWib = prefs[Keys.LAST_PLANNED_DATE_WIB] ?: "",
+            initialSeedDone = prefs[Keys.INITIAL_SEED_DONE] ?: false,
+            lastNotifiedUpdateTag = prefs[Keys.LAST_NOTIFIED_UPDATE_TAG] ?: "",
+            lastUpdateEtag = prefs[Keys.LAST_UPDATE_ETAG] ?: "",
+            pendingUpdateTag = prefs[Keys.PENDING_UPDATE_TAG] ?: "",
+            pendingUpdateApkPath = prefs[Keys.PENDING_UPDATE_APK_PATH] ?: ""
         )
     }
 
@@ -166,6 +181,25 @@ class LockInPreferences(private val context: Context) {
 
     suspend fun setLastPlannedDateWib(dateIso: String) {
         context.lockInDataStore.edit { it[Keys.LAST_PLANNED_DATE_WIB] = dateIso.trim() }
+    }
+
+    suspend fun setInitialSeedDone(done: Boolean) {
+        context.lockInDataStore.edit { it[Keys.INITIAL_SEED_DONE] = done }
+    }
+
+    suspend fun setLastNotifiedUpdateTag(tag: String) {
+        context.lockInDataStore.edit { it[Keys.LAST_NOTIFIED_UPDATE_TAG] = tag.trim() }
+    }
+
+    suspend fun setLastUpdateEtag(etag: String) {
+        context.lockInDataStore.edit { it[Keys.LAST_UPDATE_ETAG] = etag.trim() }
+    }
+
+    suspend fun setPendingUpdateInstall(tag: String, apkPath: String) {
+        context.lockInDataStore.edit {
+            it[Keys.PENDING_UPDATE_TAG] = tag.trim()
+            it[Keys.PENDING_UPDATE_APK_PATH] = apkPath.trim()
+        }
     }
 
     suspend fun saveGitHubSync(

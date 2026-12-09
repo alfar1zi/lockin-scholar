@@ -589,6 +589,17 @@ class DetectionAccuracyTest {
         assertFalse(com.lockin.app.service.AppUpdateManager.isNewerVersion("v2.0.0", "2.0.0"))
         assertFalse(com.lockin.app.service.AppUpdateManager.isNewerVersion("v1.9.9", "2.0.0"))
         assertFalse(com.lockin.app.service.AppUpdateManager.isNewerVersion("v2.0.0-beta.1", "2.0.0"))
+        assertTrue(com.lockin.app.service.AppUpdateManager.isNewerVersion("v2.3.0", "2.3.0-rc.1"))
+        assertFalse(com.lockin.app.service.AppUpdateManager.isNewerVersion("v2.3.0-rc.1", "2.3.0"))
+
+        // Room migration safety guard: every version bump from v3 -> SCHEMA_VERSION must have a registered migration
+        val migrations = com.lockin.app.data.local.AppDatabase.MIGRATIONS
+        for (v in 3 until com.lockin.app.data.local.AppDatabase.SCHEMA_VERSION) {
+            assertTrue(
+                "Missing non-destructive Room Migration($v, ${v + 1})!",
+                migrations.any { it.startVersion == v && it.endVersion == v + 1 }
+            )
+        }
 
         val fakeHash = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
         val checksums = """
@@ -608,5 +619,82 @@ class DetectionAccuracyTest {
             null,
             com.lockin.app.service.AppUpdateManager.parseSha256ForAsset(checksums, "missing.apk")
         )
+    }
+
+    @Test
+    fun writingPreservesDecimalsAndDetectsRealGrammarErrors() {
+        val task1 = AcademicWritingEvaluator.promptsForTrack("IELTS_TASK1").first()
+        val text = "Overall, standalone IMU error rose sharply from 0.2m at 10s to 8.4m at 60s, whereas IMU plus camera fusion stayed stable between 0.15m and 0.42m. Consequently, e.g. drift accumulates rapidly without visual updates."
+        val eval = AcademicWritingEvaluator.evaluate(task1, text, isZeroStart = true)
+        assertEquals("Decimal numbers and e.g. must NOT split sentences into fragments", 2, eval.sentenceCount)
+        assertTrue("Complex sentence ratio must remain accurate (>45%)", eval.complexSentenceRatio >= 0.45)
+
+        val brokenGrammar = "Robots is a autonomous system and it are working well because sensors can worked reliably."
+        val badEval = AcademicWritingEvaluator.evaluate(task1, brokenGrammar, isZeroStart = true)
+        assertTrue("Grammar detector must catch a/an, SVA, or modal errors", badEval.grammarErrorFlags.size >= 2)
+    }
+
+    @Test
+    fun spokenMathParsingAndOralMathAnswerVerificationWork() {
+        assertEquals(-1.5, AnswerEvaluator.parseMathNumber("minus three halves")!!, 1e-4)
+        assertEquals(4.0, AnswerEvaluator.parseMathNumber("square root of 16")!!, 1e-4)
+        assertEquals(0.5, AnswerEvaluator.parseMathNumber("sine of 30")!!, 1e-3)
+        assertEquals(0.0015, AnswerEvaluator.parseMathNumber("1.5e-3")!!, 1e-6)
+        assertEquals(16.0, AnswerEvaluator.parseMathNumber("four squared")!!, 1e-4)
+
+        val goodDsp = OralDspMetrics(
+            speechDetected = true,
+            signalQuality = "BAIK",
+            avgRmsDb = -20.0,
+            peakRmsDb = -10.0,
+            noiseFloorDb = -48.0,
+            startDelaySec = 1.0,
+            voicedRatio = 0.72f,
+            activeSpeechSeconds = 18.0,
+            speechRateSps = 3.0f,
+            pitchVarianceHz = 22.0,
+            structureScore = 82,
+            suggestedRating = "SMOOTH"
+        )
+        val offTopicAudit = SpeakingEvaluationEngine.evaluate(
+            dsp = goodDsp,
+            promptText = "Solve 3x - 7 = 14",
+            transcript = "First the weather is very sunny today because therefore I enjoy walking outside in the park.",
+            durationSeconds = 18,
+            expectedNumericAnswer = 7.0,
+            solutionSteps = listOf("3x = 21", "x = 7")
+        )
+        val discOff = offTopicAudit.subSkills.first { it.code == "SPK_DISCOURSE" }
+        assertEquals("Fluent off-topic Oral Math transcript must fail discourse verification", "KURANG", discOff.status)
+
+        val rightAudit = SpeakingEvaluationEngine.evaluate(
+            dsp = goodDsp,
+            promptText = "Solve 3x - 7 = 14",
+            transcript = "First we add seven to both sides to get three x equals twenty one, therefore dividing by three gives seven.",
+            durationSeconds = 18,
+            expectedNumericAnswer = 7.0,
+            solutionSteps = listOf("3x = 21", "x = 7")
+        )
+        val discOk = rightAudit.subSkills.first { it.code == "SPK_DISCOURSE" }
+        assertEquals("Correct spoken math explanation must pass discourse verification", "KUAT", discOk.status)
+    }
+
+    @Test
+    fun singleEasyDiagnosticAnswerDoesNotInflateBktToKuat83Percent() {
+        val now = 2_000_000_000_000L
+        val nodes = listOf(
+            MasteryNodeEntity("math_b1_algebra", "MATH", "SCHOLARSHIP", 1, "Aljabar", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("math_b2_functions", "MATH", "SCHOLARSHIP", 2, "Fungsi", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("math_b4_calculus", "MATH", "SCHOLARSHIP", 4, "Kalkulus", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("phys_mext_core", "PHYSICS", "SCHOLARSHIP", 11, "Fisika", "", 20, 0, 120, 0, "UNSTARTED", "", "[]")
+        )
+        val singleDiag = listOf(
+            PracticeAttemptEntity("diag_alg_1", "math_b1_algebra", "Diagnostik Aljabar", "DIAGNOSTIC", true, 35, "LANCAR", 0, 0, 1, "Tes Pemetaan Awal", "", now)
+        )
+        val plan = AdaptiveLearningEngine.computePlan(now, nodes, singleDiag, emptyList())
+        val alg = plan.skillStates.first { it.nodeId == "math_b1_algebra" }
+        assertTrue("Single diagnostic probe must cap mastery <= 56%, got ${alg.bktMasteryPercent}%", alg.bktMasteryPercent <= 56)
+        assertFalse("Single diagnostic probe must NOT immediately mark topic KUAT", alg.status == "KUAT")
+        assertTrue("Overall readiness from 1 diagnostic probe must stay realistic (<= 30%), got ${plan.overallReadinessPercent}%", plan.overallReadinessPercent <= 30)
     }
 }

@@ -34,6 +34,8 @@ data class OralMeterState(
     val elapsedSec: Int = 0,
     val currentRmsDb: Double = -60.0,
     val currentSilenceSec: Double = 0.0,
+    val stallCueIndex: Int = 0,
+    val isStallRescueActive: Boolean = false,
     val pausesOver5Sec: Int = 0,
     val longestPauseSec: Double = 0.0,
     val liveSignalLabel: String = "SIAP", // TERDENGAR, TERLALU PELAN, CLIPPING, JEDA
@@ -126,11 +128,17 @@ class OralAudioRecorder(private val context: Context) {
 
             var totalAudioBytes = 0L
             var hasSpokenOnce = false
+            var preSpeechSilentMs = 0.0
             var silentMs = 0.0
+            var flatFillerMs = 0.0
+            var prevSpeakingDb = -60.0
+            var stallCueIndex = 0
+            var wasRescuing = false
             var pausesOver5 = 0
             var pauseFlagged = false
             var longestPause = 0.0
             var dynamicFloorDb = -52.0
+            val recentDbWindow = ArrayDeque<Double>(40)
             val bars = MutableList(24) { 0.05f }
 
             try {
@@ -152,17 +160,22 @@ class OralAudioRecorder(private val context: Context) {
                         val rms = sqrt(sumSq / read).coerceAtLeast(1.0)
                         val db = 20.0 * log10(rms / 32768.0)
 
-                        // Track true background noise floor only on low-energy frames (never drift up during continuous speech!)
-                        if (db < dynamicFloorDb) {
+                        // Rolling 15th-percentile ambient room floor adapts cleanly even in AC/fan rooms (> -36 dB)
+                        if (recentDbWindow.size >= 40) recentDbWindow.removeFirst()
+                        recentDbWindow.addLast(db)
+                        if (recentDbWindow.size >= 8) {
+                            val sorted = recentDbWindow.sorted()
+                            val p15 = sorted[(sorted.size * 0.15).toInt().coerceIn(0, sorted.lastIndex)]
+                            dynamicFloorDb = ((dynamicFloorDb * 0.85) + (p15 * 0.15)).coerceIn(-60.0, -20.0)
+                        } else if (db < dynamicFloorDb) {
                             dynamicFloorDb = (dynamicFloorDb * 0.72) + (db * 0.28)
-                        } else if (db < dynamicFloorDb + 6.0 && db < -36.0) {
-                            dynamicFloorDb = ((dynamicFloorDb * 0.985) + (db * 0.015)).coerceAtMost(-36.0)
                         }
-                        val vadThreshold = (dynamicFloorDb + 7.5).coerceIn(-50.0, -30.0)
+                        val vadThreshold = (dynamicFloorDb + 7.5).coerceIn(-48.0, -14.0)
 
                         val chunkMs = (read.toDouble() / sampleRate.toDouble()) * 1000.0
                         val speakingNow = db >= vadThreshold
                         if (!speakingNow) {
+                            flatFillerMs = 0.0
                             if (hasSpokenOnce) {
                                 silentMs += chunkMs
                                 val silSec = silentMs / 1000.0
@@ -171,16 +184,33 @@ class OralAudioRecorder(private val context: Context) {
                                     pausesOver5++
                                     pauseFlagged = true
                                 }
+                            } else {
+                                preSpeechSilentMs += chunkMs
                             }
                         } else {
+                            // Detect prolonged flat RMS vocal-filler stalls ("hmmm...", "eeee...") with <2.5 dB modulation
+                            if (kotlin.math.abs(db - prevSpeakingDb) <= 2.5 && prevSpeakingDb >= vadThreshold) {
+                                flatFillerMs += chunkMs
+                            } else {
+                                flatFillerMs = 0.0
+                            }
+                            prevSpeakingDb = db
                             hasSpokenOnce = true
+                            preSpeechSilentMs = 0.0
                             silentMs = 0.0
                             pauseFlagged = false
                         }
 
+                        val rescueNow = (silentMs >= 2000.0) || (!hasSpokenOnce && preSpeechSilentMs >= 3000.0) || (flatFillerMs >= 1600.0)
+                        if (rescueNow && !wasRescuing) {
+                            stallCueIndex++
+                        }
+                        wasRescuing = rescueNow
+
                         val signalLbl = when {
                             clipped > read / 25 -> "CLIPPING"
-                            speakingNow && db >= -38.0 -> "TERDENGAR ✓"
+                            flatFillerMs >= 1600.0 -> "GUMAMAN (HMM/EEE)"
+                            speakingNow && db >= dynamicFloorDb + 10.0 -> "TERDENGAR ✓"
                             speakingNow -> "PELAN"
                             silentMs >= 3000.0 -> "JEDA PANJANG"
                             else -> "MENDENGARKAN"
@@ -194,7 +224,9 @@ class OralAudioRecorder(private val context: Context) {
                             isRecording = true,
                             elapsedSec = ((System.currentTimeMillis() - startEpoch) / 1000L).toInt(),
                             currentRmsDb = db,
-                            currentSilenceSec = silentMs / 1000.0,
+                            currentSilenceSec = maxOf(silentMs, if (!hasSpokenOnce) preSpeechSilentMs else 0.0) / 1000.0,
+                            stallCueIndex = stallCueIndex,
+                            isStallRescueActive = rescueNow,
                             pausesOver5Sec = pausesOver5,
                             longestPauseSec = longestPause,
                             liveSignalLabel = signalLbl,
@@ -209,6 +241,23 @@ class OralAudioRecorder(private val context: Context) {
             }
         }
         return outFile.absolutePath
+    }
+
+    fun discardRecording() {
+        val file = currentFile
+        val rec = audioRecord
+        val job = recordJob
+        audioRecord = null
+        recordJob = null
+        currentFile = null
+        recordingActive.set(false)
+        runCatching { rec?.stop() }
+        runCatching { rec?.release() }
+        job?.cancel()
+        _meter.value = OralMeterState(isRecording = false)
+        if (file != null) {
+            scope.launch { runCatching { file.delete() } }
+        }
     }
 
     suspend fun stopRecording(): OralRecordingResult? = withContext(Dispatchers.Default) {

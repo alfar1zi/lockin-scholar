@@ -3,6 +3,7 @@ package com.lockin.app.data.local
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -18,7 +19,7 @@ import androidx.room.migration.Migration
         BlockedAppRuleEntity::class,
         BlockedAttemptLogEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,7 +35,20 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun blockerDao(): BlockerDao
 
     companion object {
-        // Explicit non-destructive Room migrations (add Migration(3, 4) etc. whenever schema evolves)
-        val MIGRATIONS: Array<Migration> = emptyArray()
+        const val SCHEMA_VERSION = 4
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE oral_recordings ADD COLUMN overallScore INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE oral_recordings ADD COLUMN estimatedBand TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE oral_recordings ADD COLUMN fillerStretchCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE oral_recordings ADD COLUMN stumbleCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE oral_recordings ADD COLUMN transcript TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE oral_recordings ADD COLUMN primaryWeaknessTag TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        // Explicit non-destructive Room migrations preserving all BKT/recording/schedule data across updates
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_3_4)
     }
 }

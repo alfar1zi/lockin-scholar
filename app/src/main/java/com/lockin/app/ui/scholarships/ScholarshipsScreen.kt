@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -34,6 +35,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -156,6 +159,13 @@ fun ScholarshipsScreen(state: MainUiState, vm: MainViewModel) {
     var activeTab by rememberSaveable { mutableIntStateOf(0) }
     var showFeedDialog by remember { mutableStateOf(false) }
     var showAddAchievementDialog by remember { mutableStateOf(false) }
+    val schTabReq by vm.scholarshipTabRequest.collectAsState()
+
+    LaunchedEffect(schTabReq) {
+        val t = schTabReq ?: return@LaunchedEffect
+        activeTab = t.coerceIn(0, 3)
+        vm.clearScholarshipTab()
+    }
 
     val selectedEval = state.evaluatedScholarships.firstOrNull { it.scholarship.id == selectedScholarshipId }
     if (selectedEval != null) {
@@ -175,6 +185,7 @@ fun ScholarshipsScreen(state: MainUiState, vm: MainViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp),
+        contentPadding = PaddingValues(bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -395,7 +406,7 @@ private fun ScholarshipCalendarView(state: MainUiState) {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Text("$dayNum", style = MaterialTheme.typography.bodyMedium, color = if (isSel) LockInColors.Accent else LockInColors.Ink)
+                                    Text("$dayNum", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = if (isSel) LockInColors.Accent else LockInColors.Ink)
                                     if (dayEvs.isNotEmpty()) {
                                         Box(Modifier.size(5.dp).clip(CircleShape).background(dotColor))
                                     }
@@ -433,16 +444,23 @@ private fun VaultAndAchievementsSection(
     vm: MainViewModel,
     onAddAchievementClick: () -> Unit
 ) {
-    var pendingDoc by remember { mutableStateOf<ScholarshipDocumentEntity?>(null) }
+    var pendingDocId by rememberSaveable { mutableStateOf<String?>(null) }
     var activePdf by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val d = pendingDoc
+        val d = state.documents.firstOrNull { it.id == pendingDocId }
         if (uri != null && d != null) vm.verifyAndAttachDocument(d, uri)
-        pendingDoc = null
+        pendingDocId = null
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (state.isBusySyncing) {
+            Text(
+                text = "Memverifikasi isi PDF/OCR di perangkat...",
+                style = MaterialTheme.typography.labelMedium,
+                color = LockInColors.AccentHi
+            )
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -546,7 +564,7 @@ private fun VaultAndAchievementsSection(
                                 .clip(CircleShape)
                                 .background(LockInColors.SurfaceAlt)
                                 .clickable {
-                                    pendingDoc = doc
+                                    pendingDocId = doc.id
                                     docPicker.launch(arrayOf("application/pdf", "image/*"))
                                 },
                             contentAlignment = Alignment.Center
@@ -586,6 +604,8 @@ private fun UploadAchievementDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                     listOf(
                         "LANGUAGE_IELTS" to "IELTS",
                         "LANGUAGE_TOEIC" to "TOEIC",
+                        "LANGUAGE_TOPIK" to "TOPIK",
+                        "LANGUAGE_JLPT" to "JLPT",
                         "COMPETITION" to "Lomba",
                         "VOLUNTEERING" to "Volunteer",
                         "COURSE" to "Kursus",
@@ -637,8 +657,8 @@ private fun ScholarshipDetailView(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(LockInColors.Bg)
             .padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {

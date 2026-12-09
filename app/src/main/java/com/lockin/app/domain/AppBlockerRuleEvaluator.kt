@@ -22,6 +22,21 @@ object AppBlockerRuleEvaluator {
      * Permanently whitelisted study, communication, AI assistant, and Android system apps.
      * These apps are NEVER blocked even when Focus Shield or Strict Mode is active.
      */
+    val LAUNCHER_PACKAGES = setOf(
+        "com.google.android.apps.nexuslauncher",
+        "com.sec.android.app.launcher",
+        "com.miui.home",
+        "com.mi.android.globallauncher",
+        "com.android.launcher3",
+        "com.oppo.launcher",
+        "com.coloros.launcher",
+        "com.bbk.launcher2",
+        "com.oneplus.launcher",
+        "com.huawei.android.launcher",
+        "com.transsion.hilauncher",
+        "com.nothing.launcher"
+    )
+
     val PERMANENT_WHITELIST = setOf(
         // Required user-allowed study, messaging & AI apps
         "com.whatsapp",
@@ -34,21 +49,9 @@ object AppBlockerRuleEvaluator {
         "com.chrome.dev",
         "com.google.android.youtube",
         "com.google.android.apps.youtube.music",
-        // Lock-In OS & critical OS / launcher / keyboard / dialer packages
+        // Lock-In OS & critical OS / keyboard / dialer packages
         "com.lockin.app",
         "com.android.systemui",
-        "com.google.android.apps.nexuslauncher",
-        "com.sec.android.app.launcher",
-        "com.miui.home",
-        "com.mi.android.globallauncher",
-        "com.android.launcher3",
-        "com.oppo.launcher",
-        "com.coloros.launcher",
-        "com.bbk.launcher2",
-        "com.oneplus.launcher",
-        "com.huawei.android.launcher",
-        "com.transsion.hilauncher",
-        "com.nothing.launcher",
         "com.android.dialer",
         "com.google.android.dialer",
         "com.android.phone",
@@ -56,10 +59,10 @@ object AppBlockerRuleEvaluator {
         "com.google.android.inputmethod.latin",
         "com.samsung.android.honeyboard",
         "com.touchtype.swiftkey"
-    )
+    ) + LAUNCHER_PACKAGES
 
     /**
-     * Known social media / short-video packages blocked by default when Shield is ON,
+     * Known social media / short-video / mobile game packages blocked by default when Shield is ON,
      * even on upgraded installs where a specific package variant was not seeded yet.
      * Users can still override individual apps via rulesByPackage (isBlocked = false).
      */
@@ -83,7 +86,15 @@ object AppBlockerRuleEvaluator {
         "com.discord" to "Discord",
         "com.kwai.video" to "SnackVideo",
         "com.smile.gifmaker" to "Kwai",
-        "tv.twitch.android.app" to "Twitch"
+        "tv.twitch.android.app" to "Twitch",
+        "org.telegram.messenger" to "Telegram",
+        "org.thunderdog.challegram" to "Telegram X",
+        "org.telegram.plus" to "Telegram Plus",
+        "com.mobile.legends" to "Mobile Legends",
+        "com.tencent.ig" to "PUBG Mobile",
+        "com.dts.freefireth" to "Free Fire",
+        "com.roblox.client" to "Roblox",
+        "com.miHoYo.GenshinImpact" to "Genshin Impact"
     )
 
     fun isSystemTransientPackage(packageName: String): Boolean =
@@ -119,7 +130,11 @@ object AppBlockerRuleEvaluator {
             return BlockEvaluationResult(shouldBlock = false)
         }
 
-        if (settings.focusTimerRunning || settings.focusShieldManualOn) {
+        val nowEpoch = now.toInstant().toEpochMilli()
+        val focusTimerStillActive = settings.focusTimerRunning &&
+            (settings.activeFocusEndsAtEpoch <= 0L || nowEpoch < settings.activeFocusEndsAtEpoch)
+
+        if (focusTimerStillActive || settings.focusShieldManualOn) {
             return BlockEvaluationResult(
                 shouldBlock = true,
                 reason = BlockDecisionReason.FOCUS_ACTIVE
@@ -128,12 +143,14 @@ object AppBlockerRuleEvaluator {
 
         if (settings.blockDuringSchedule) {
             val dayOfWeek = now.dayOfWeek.value // 1=Mon .. 7=Sun
+            val prevDayOfWeek = if (dayOfWeek == 1) 7 else dayOfWeek - 1
             val minuteOfDay = now.hour * 60 + now.minute
             val activeBlock = schedules.firstOrNull { block ->
-                block.isEnabled &&
-                    block.autoBlockApps &&
-                    block.dayOfWeek == dayOfWeek &&
-                    minuteOfDay in block.startMinuteOfDay until (block.startMinuteOfDay + block.durationMinutes)
+                if (!block.isEnabled || !block.autoBlockApps) return@firstOrNull false
+                val endMin = block.startMinuteOfDay + block.durationMinutes
+                val matchesToday = block.dayOfWeek == dayOfWeek && minuteOfDay in block.startMinuteOfDay until endMin
+                val matchesPrevMidnightSpill = block.dayOfWeek == prevDayOfWeek && endMin > 1440 && minuteOfDay < (endMin - 1440)
+                matchesToday || matchesPrevMidnightSpill
             }
             if (activeBlock != null) {
                 return BlockEvaluationResult(

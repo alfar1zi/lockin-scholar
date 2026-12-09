@@ -130,23 +130,21 @@ object AnswerEvaluator {
         if (isContrapositive) {
             // Symbolic form: ~q -> ~p (already canonicalized from !Q -> !P, ¬Q → ¬P, not q implies not p)
             if (Regex("(^|\\s)~q\\s*->\\s*~p(\\s|$)").containsMatchIn(canonical)) return true
-            // Prose form: "jika error tidak menuju nol maka sistem tidak stabil"
+            // Prose form: "jika error tidak menuju nol maka sistem tidak stabil" or "jika error != 0 maka tidak stabil"
             val hasNegatedError = canonical.contains("error") &&
-                (canonical.contains("tidak menuju nol") || canonical.contains("~ menuju nol") || canonical.contains("!= 0") || canonical.contains("tidak nol"))
-            val hasNegatedStable = canonical.contains("sistem") &&
-                (canonical.contains("tidak stabil") || canonical.contains("~ stabil") || canonical.contains("tak stabil"))
+                (canonical.contains("tidak menuju nol") || canonical.contains("~ menuju nol") || canonical.contains("!= 0") || canonical.contains("~= 0") || canonical.contains("tidak nol"))
+            val hasNegatedStable = (canonical.contains("tidak stabil") || canonical.contains("~ stabil") || canonical.contains("tak stabil"))
             if (hasNegatedError && hasNegatedStable) {
-                // Ensure correct direction (error clause comes before system clause)
                 val errPos = canonical.indexOf("error")
-                val sysPos = canonical.indexOf("sistem")
-                if (errPos in 0 until sysPos) return true
+                val stabPos = canonical.indexOf("stabil")
+                if (errPos in 0 until stabPos) return true
             }
             return false
         }
 
         val isQuantifierNegation = acceptedCanonical.any { it.contains("<= 0") || it.contains("<=0") }
         if (isQuantifierNegation) {
-            val hasExistential = Regex("(^|\\s)(ada|terdapat|beberapa|exists|exist|there exists|some|\u2203)\\s+x").containsMatchIn(canonical) ||
+            val hasExistential = Regex("(^|\\s)(ada|terdapat|beberapa|exists|exist|there exists|some|\u2203)\\b.*?\\bx\\b").containsMatchIn(canonical) ||
                 canonical.contains("exists x") || canonical.contains("ada x") || canonical.contains("terdapat x")
             val hasNegatedPredicate = canonical.contains("<= 0") ||
                 canonical.contains("<=0") ||
@@ -154,7 +152,7 @@ object AnswerEvaluator {
                 canonical.contains("tidak lebih besar dari 0") ||
                 canonical.contains("tidak lebih dari 0") ||
                 canonical.contains("tidak > 0") ||
-                canonical.contains("~ f(x) > 0") ||
+                Regex("~\\s*\\(?f\\(x\\)\\s*>\\s*0\\)?").containsMatchIn(canonical) ||
                 canonical.contains("not f(x) > 0")
             val assertsUnnegatedPositive = !hasNegatedPredicate && (canonical.contains("> 0") || canonical.contains(">0"))
             return hasExistential && hasNegatedPredicate && !assertsUnnegatedPositive
@@ -181,7 +179,7 @@ object AnswerEvaluator {
             .replace(">=", " >= ")
             .replace("\u2203", " exists ")
             .replace("\u2200", " forall ")
-            .replace(Regex("\\bnot\\s+([pq])\\b"), "~$1")
+            .replace(Regex("\\b(not|tidak)\\s+([pq])\\b"), "~$2")
             .replace(Regex("\\b(implies|maka)\\b"), " -> ")
             .replace(Regex("~\\s+([pq])\\b"), "~$1")
             .replace(Regex("\\s+"), " ")
@@ -209,20 +207,76 @@ object AnswerEvaluator {
         if (s.contains("=")) {
             s = s.substringAfterLast("=").trim()
         }
-        // Strip trailing unit tokens such as J, m/s, cm, deg, rad, s, kg
-        s = s.replace(Regex("(?i)\\s*(joule|j|m/s\\^?2?|cm|mm|m|deg|rad|kg|s|\u00B0)+\\s*$"), "").trim()
+        // Strip trailing physical unit tokens ONLY when preceded by a digit or whitespace (never strip 's' off words like "halves"!)
+        s = s.replace(Regex("(?i)(?<=\\d|\\s)(joule|j|m/s\\^?2?|cm|mm|m|deg|rad|kg|s|\u00B0)\\s*$"), "").trim()
         if (s.isBlank()) return null
+
+        // 0. Normalize spoken English math phrases ("minus three halves", "square root of 2", "sine of 30")
+        val spokenNormalized = spokenMathToSymbolic(s)
 
         // 1. Try full recursive-descent math expression parser first
         evalMathExpression(s)?.let { if (it.isFinite()) return it }
+        if (spokenNormalized != s) {
+            evalMathExpression(spokenNormalized)?.let { if (it.isFinite()) return it }
+        }
 
-        // 2. Fallback: extract trailing math expression after prose prefix like "jawabannya adalah 3/2" or "hasil 2^3"
-        val afterProse = Regex("(?:^|\\s)([+-]?(?:sqrt\\([^)]+\\)|\\([^)]+\\)|\\d+(?:\\.\\d+)?)(?:\\s*[+\\-*/^]\\s*(?:sqrt\\([^)]+\\)|\\([^)]+\\)|[+-]?\\d+(?:\\.\\d+)?))*)\\s*$")
-            .find(s)?.groupValues?.get(1)?.trim()
-        if (!afterProse.isNullOrBlank() && afterProse != s) {
-            evalMathExpression(afterProse)?.let { if (it.isFinite()) return it }
+        // 2. Fallback: extract trailing math expression after prose prefix like "jawabannya adalah 3/2" or "the answer is -3/2"
+        for (cand in listOf(s, spokenNormalized).distinct()) {
+            val afterProse = Regex("(?:^|\\s)([+-]?(?:(?:sqrt|sin|cos|tan|ln|log|abs)\\([^)]+\\)|\\([^)]+\\)|\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:\\s*[+\\-*/^]\\s*(?:(?:sqrt|sin|cos|tan|ln|log|abs)\\([^)]+\\)|\\([^)]+\\)|[+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?))*)\\s*$")
+                .find(cand)?.groupValues?.get(1)?.trim()
+            if (!afterProse.isNullOrBlank() && afterProse != cand) {
+                evalMathExpression(afterProse)?.let { if (it.isFinite()) return it }
+            }
         }
         return null
+    }
+
+    /**
+     * Converts spoken English math expressions from ASR into symbolic math expressions:
+     * e.g. "minus three halves" -> "-3/2", "square root of two" -> "sqrt(2)", "four squared" -> "4^2".
+     */
+    fun spokenMathToSymbolic(input: String): String {
+        var s = input.lowercase().trim()
+        val ones = mapOf(
+            "zero" to 0, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
+            "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10,
+            "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15,
+            "sixteen" to 16, "seventeen" to 17, "eighteen" to 18, "nineteen" to 19
+        )
+        val tens = mapOf(
+            "twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50,
+            "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90
+        )
+        // Compound tens like "twenty five" -> "25"
+        for ((tWord, tVal) in tens) {
+            for ((oWord, oVal) in ones) {
+                if (oVal in 1..9) {
+                    s = s.replace(Regex("\\b$tWord[\\s-]+$oWord\\b"), "${tVal + oVal}")
+                }
+            }
+            s = s.replace(Regex("\\b$tWord\\b"), "$tVal")
+        }
+        for ((oWord, oVal) in ones) {
+            s = s.replace(Regex("\\b$oWord\\b"), "$oVal")
+        }
+        s = s.replace(Regex("\\b(negative|minus)\\s+"), "-")
+            .replace(Regex("\\bplus\\b"), "+")
+            .replace(Regex("\\b(times|multiplied by)\\b"), "*")
+            .replace(Regex("\\b(divided by|over)\\b"), "/")
+            .replace(Regex("\\bpoint\\s+(\\d+)"), ".$1")
+            .replace(Regex("(-?\\d+(?:\\.\\d+)?)\\s+halves\\b"), "($1/2)")
+            .replace(Regex("\\ba\\s+half\\b|\\bone\\s+half\\b|\\b1\\s+half\\b"), "(1/2)")
+            .replace(Regex("(-?\\d+(?:\\.\\d+)?)\\s+thirds?\\b"), "($1/3)")
+            .replace(Regex("(-?\\d+(?:\\.\\d+)?)\\s+(quarters?|fourths?)\\b"), "($1/4)")
+            .replace(Regex("(-?\\d+(?:\\.\\d+)?)\\s+squared\\b"), "($1)^2")
+            .replace(Regex("(-?\\d+(?:\\.\\d+)?)\\s+cubed\\b"), "($1)^3")
+            .replace(Regex("\\bsquare\\s+root\\s+of\\s+(-?\\d+(?:\\.\\d+)?)"), "sqrt($1)")
+            .replace(Regex("\\bsine\\s+of\\s+(-?\\d+(?:\\.\\d+)?)"), "sin($1)")
+            .replace(Regex("\\bcosine\\s+of\\s+(-?\\d+(?:\\.\\d+)?)"), "cos($1)")
+            .replace(Regex("\\btangent\\s+of\\s+(-?\\d+(?:\\.\\d+)?)"), "tan($1)")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return s
     }
 
     /**
@@ -348,6 +402,40 @@ object AnswerEvaluator {
                 pos++
                 return abs(inner)
             }
+            if (str.startsWith("sin", pos) || str.startsWith("cos", pos) || str.startsWith("tan", pos)) {
+                val fn = str.substring(pos, pos + 3)
+                pos += 3
+                if (peek() != '(') return null
+                pos++
+                val inner = parseExpr() ?: return null
+                if (peek() != ')') return null
+                pos++
+                // Common school/exam inputs like sin(30), cos(60) in degrees vs radians (> 2*PI or exact multiples of 15 deg)
+                val rad = if (abs(inner) > 2.0 * PI || (abs(inner) >= 15.0 && abs(inner % 15.0) < 1e-6)) Math.toRadians(inner) else inner
+                return when (fn) {
+                    "sin" -> kotlin.math.sin(rad)
+                    "cos" -> kotlin.math.cos(rad)
+                    else -> kotlin.math.tan(rad)
+                }
+            }
+            if (str.startsWith("ln", pos)) {
+                pos += 2
+                if (peek() != '(') return null
+                pos++
+                val inner = parseExpr() ?: return null
+                if (peek() != ')') return null
+                pos++
+                return if (inner <= 0.0) null else kotlin.math.ln(inner)
+            }
+            if (str.startsWith("log", pos)) {
+                pos += 3
+                if (peek() != '(') return null
+                pos++
+                val inner = parseExpr() ?: return null
+                if (peek() != ')') return null
+                pos++
+                return if (inner <= 0.0) null else kotlin.math.log10(inner)
+            }
             if (str.startsWith("pi", pos)) {
                 pos += 2
                 return PI
@@ -366,6 +454,17 @@ object AnswerEvaluator {
                 }
             }
             if (pos == start) return null
+            // Support scientific notation like 1.5e-3 or 2e4
+            if (pos < str.length && str[pos] == 'e') {
+                val expStart = pos
+                pos++
+                if (pos < str.length && (str[pos] == '+' || str[pos] == '-')) pos++
+                val digitStart = pos
+                while (pos < str.length && str[pos].isDigit()) pos++
+                if (pos == digitStart) {
+                    pos = expStart
+                }
+            }
             return str.substring(start, pos).toDoubleOrNull()
         }
     }
