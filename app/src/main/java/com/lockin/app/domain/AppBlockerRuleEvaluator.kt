@@ -103,6 +103,25 @@ object AppBlockerRuleEvaluator {
             packageName.contains("honeyboard", ignoreCase = true) ||
             packageName.contains("swiftkey", ignoreCase = true)
 
+    /**
+     * Returns the currently active study schedule block (if any), supporting blocks that cross midnight.
+     */
+    fun findActiveStudyBlock(
+        schedules: List<StudyScheduleBlockEntity>,
+        now: ZonedDateTime
+    ): StudyScheduleBlockEntity? {
+        val dayOfWeek = now.dayOfWeek.value // 1=Mon .. 7=Sun
+        val prevDayOfWeek = if (dayOfWeek == 1) 7 else dayOfWeek - 1
+        val minuteOfDay = now.hour * 60 + now.minute
+        return schedules.firstOrNull { block ->
+            if (!block.isEnabled || !block.autoBlockApps) return@firstOrNull false
+            val endMin = block.startMinuteOfDay + block.durationMinutes
+            val matchesToday = block.dayOfWeek == dayOfWeek && minuteOfDay in block.startMinuteOfDay until endMin
+            val matchesPrevMidnightSpill = block.dayOfWeek == prevDayOfWeek && endMin > 1440 && minuteOfDay < (endMin - 1440)
+            matchesToday || matchesPrevMidnightSpill
+        }
+    }
+
     fun evaluate(
         packageName: String,
         settings: LockInSettings,
@@ -130,28 +149,9 @@ object AppBlockerRuleEvaluator {
             return BlockEvaluationResult(shouldBlock = false)
         }
 
-        val nowEpoch = now.toInstant().toEpochMilli()
-        val focusTimerStillActive = settings.focusTimerRunning &&
-            (settings.activeFocusEndsAtEpoch <= 0L || nowEpoch < settings.activeFocusEndsAtEpoch)
-
-        if (focusTimerStillActive || settings.focusShieldManualOn) {
-            return BlockEvaluationResult(
-                shouldBlock = true,
-                reason = BlockDecisionReason.FOCUS_ACTIVE
-            )
-        }
-
+        // 1. Primary rule: block apps during active scheduled study hours
         if (settings.blockDuringSchedule) {
-            val dayOfWeek = now.dayOfWeek.value // 1=Mon .. 7=Sun
-            val prevDayOfWeek = if (dayOfWeek == 1) 7 else dayOfWeek - 1
-            val minuteOfDay = now.hour * 60 + now.minute
-            val activeBlock = schedules.firstOrNull { block ->
-                if (!block.isEnabled || !block.autoBlockApps) return@firstOrNull false
-                val endMin = block.startMinuteOfDay + block.durationMinutes
-                val matchesToday = block.dayOfWeek == dayOfWeek && minuteOfDay in block.startMinuteOfDay until endMin
-                val matchesPrevMidnightSpill = block.dayOfWeek == prevDayOfWeek && endMin > 1440 && minuteOfDay < (endMin - 1440)
-                matchesToday || matchesPrevMidnightSpill
-            }
+            val activeBlock = findActiveStudyBlock(schedules, now)
             if (activeBlock != null) {
                 return BlockEvaluationResult(
                     shouldBlock = true,
@@ -161,6 +161,19 @@ object AppBlockerRuleEvaluator {
             }
         }
 
+        // 2. Outside study hours: do NOT block unless user explicitly opted in (extra focus lock or manual shield)
+        val nowEpoch = now.toInstant().toEpochMilli()
+        val focusTimerStillActive = settings.focusTimerRunning &&
+            (settings.activeFocusEndsAtEpoch <= 0L || nowEpoch < settings.activeFocusEndsAtEpoch)
+
+        if ((focusTimerStillActive && settings.activeFocusBlockApps) || settings.focusShieldManualOn) {
+            return BlockEvaluationResult(
+                shouldBlock = true,
+                reason = BlockDecisionReason.FOCUS_ACTIVE
+            )
+        }
+
+        // 3. Optional daily quota outside study hours (OFF by default)
         if (settings.enforceDailyQuota) {
             val usedMinutes = todayUsageMinutesByPackage[packageName] ?: 0
             if (usedMinutes >= rule.dailyLimitMinutes) {

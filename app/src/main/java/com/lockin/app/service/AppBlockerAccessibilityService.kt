@@ -67,7 +67,8 @@ class AppBlockerAccessibilityService : AccessibilityService(), KoinComponent {
         serviceScope.launch {
             prefs.settingsFlow.collectLatest { s ->
                 val shieldJustEnabled = (!latestSettings.focusShieldManualOn && s.focusShieldManualOn) ||
-                    (!latestSettings.focusTimerRunning && s.focusTimerRunning)
+                    (!latestSettings.activeFocusBlockApps && s.activeFocusBlockApps) ||
+                    (!latestSettings.blockDuringSchedule && s.blockDuringSchedule)
                 latestSettings = s
                 if (shieldJustEnabled) {
                     evaluateVisibleWindows(eventPkg = null)

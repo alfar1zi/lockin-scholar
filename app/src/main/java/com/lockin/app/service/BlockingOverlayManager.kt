@@ -15,6 +15,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -85,6 +86,14 @@ class BlockingOverlayManager(private val context: Context) {
             ).apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.parseColor("#DCE0D5"))
+            }
+        }
+
+        val logoView = ImageView(context).apply {
+            setImageResource(R.drawable.logo_lockin)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                bottomMargin = dp(14)
             }
         }
 
@@ -259,6 +268,7 @@ class BlockingOverlayManager(private val context: Context) {
             }
         }
 
+        container.addView(logoView)
         container.addView(badge)
         container.addView(headline)
         container.addView(sub)

@@ -45,6 +45,7 @@ import com.lockin.app.data.local.MasteryNodeEntity
 import com.lockin.app.data.local.PortfolioProjectEntity
 import com.lockin.app.data.model.LearningResource
 import com.lockin.app.data.model.ProjectMilestone
+import com.lockin.app.domain.MasteryLevel
 import com.lockin.app.ui.FocusNavigationRequest
 import com.lockin.app.ui.MainUiState
 import com.lockin.app.ui.MainViewModel
@@ -125,10 +126,11 @@ fun MasteryScreen(
                     IosInsetGroup {
                         nodes.forEachIndexed { idx, node ->
                             val bkt = bktById[node.id]
-                            val isLockedPrereq = bkt != null && bkt.attemptsCount == 0 && !bkt.prerequisitesMet
+                            val isLockedPrereq = bkt != null && !bkt.prerequisitesMet
                             val cleanTitle = node.title.substringBefore(" (").trim()
                             val dotColor = when {
                                 isLockedPrereq -> LockInColors.Subtle
+                                bkt?.remedialModeActive == true -> LockInColors.Amber
                                 bkt?.needsSpacedReview == true -> LockInColors.ShortBreak
                                 bkt?.status == "PERLU PONDASI" -> LockInColors.Urgent
                                 node.stage == "PROVEN" || bkt?.status == "KUAT" -> LockInColors.Good
@@ -136,14 +138,16 @@ fun MasteryScreen(
                                 else -> LockInColors.Accent.copy(alpha = 0.45f)
                             }
                             val rightVal = when {
-                                bkt != null && bkt.attemptsCount > 0 -> "${bkt.effectiveMasteryPercent}%"
-                                isLockedPrereq -> "Prasyarat"
+                                isLockedPrereq -> "Terkunci"
+                                bkt != null && bkt.attemptsCount > 0 -> "Lv ${bkt.unlockedLevel} · ${bkt.effectiveMasteryPercent}%"
+                                bkt != null -> "Lv ${bkt.unlockedLevel}/4"
                                 else -> "${node.completedProblems}/${node.targetProblems}"
                             }
-                            val subText = if (isLockedPrereq) {
-                                null
-                            } else {
-                                "${node.loggedMinutes} mnt"
+                            val subText = when {
+                                isLockedPrereq -> bkt?.nextLevelRequirementText
+                                bkt?.remedialModeActive == true -> "Mode Remedial · ${node.loggedMinutes} mnt"
+                                bkt != null -> "${MasteryLevel.fromLevel(bkt.unlockedLevel).fullLabel} · ${node.loggedMinutes} mnt"
+                                else -> "${node.loggedMinutes} mnt"
                             }
 
                             IosDisclosureRow(
@@ -331,42 +335,128 @@ fun MasteryScreen(
                     }
                 }
 
-                if (bkt != null && !bkt.prerequisitesMet && !bkt.missingPrerequisiteTitle.isNullOrBlank()) {
-                    Text(
-                        text = "Prasyarat disarankan: kuasai ${bkt.missingPrerequisiteTitle} dulu (>=42%) agar belajar tidak tersendat.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LockInColors.Amber
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    LiquidGlassButton(
-                        onClick = {
-                            vm.cycleMasteryStage(node)
-                            inspectedNode = null
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Ubah Tahap", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold) }
-                    LiquidGlassPrimaryButton(
-                        onClick = {
-                            val reqTab = when {
-                                node.id == "eng_academic_writing" -> 3
-                                node.pillar == "ENGLISH" -> 1
-                                else -> 2
-                            }
-                            vm.requestFocusNavigation(
-                                FocusNavigationRequest(
-                                    subTab = reqTab,
-                                    oralMode = if (node.id == "eng_interview_academic") 2 else 0,
-                                    nodeId = node.id,
-                                    targetTitle = node.title,
-                                    category = node.pillar
-                                )
+                if (bkt != null) {
+                    val isLocked = !bkt.prerequisitesMet
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LockInColors.Bg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (isLocked) "Blok Terkunci" else "Tangga Level (Lv ${bkt.unlockedLevel}/4)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isLocked) LockInColors.Amber else LockInColors.Ink,
+                                fontWeight = FontWeight.SemiBold
                             )
-                            inspectedNode = null
-                            onNavigateToFocus()
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Latihan", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold) }
+                            if (bkt.remedialModeActive) {
+                                StatusPill("Mode Remedial", fg = LockInColors.Amber, bg = LockInColors.SurfaceAlt)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MasteryLevel.entries.forEach { lvl ->
+                                val unlocked = !isLocked && lvl.level <= bkt.unlockedLevel
+                                val active = !isLocked && lvl.level == bkt.unlockedLevel
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) LockInColors.AccentBg else if (unlocked) LockInColors.GoodBg else LockInColors.SurfaceAlt)
+                                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (!unlocked) {
+                                        PhosphorIcon(R.drawable.ic_lock, tint = LockInColors.Subtle, size = 11.dp)
+                                        Spacer(Modifier.width(3.dp))
+                                    }
+                                    Text(
+                                        text = lvl.shortLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) LockInColors.AccentHi else if (unlocked) LockInColors.Good else LockInColors.Subtle,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                        if (!isLocked) {
+                            CalmProgressBar(
+                                progress = if (bkt.levelTargetCorrect > 0) (bkt.levelProgressCorrect.toFloat() / bkt.levelTargetCorrect.toFloat()).coerceIn(0f, 1f) else 1f,
+                                color = LockInColors.Accent
+                            )
+                        }
+                        Text(
+                            text = bkt.nextLevelRequirementText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isLocked) LockInColors.Amber else LockInColors.Muted
+                        )
+                    }
+                }
+                val isNodeLocked = bkt != null && !bkt.prerequisitesMet
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (isNodeLocked && !bkt?.missingPrerequisiteId.isNullOrBlank()) {
+                        val prereqNode = state.masteryNodes.firstOrNull { it.id == bkt?.missingPrerequisiteId }
+                        LiquidGlassPrimaryButton(
+                            onClick = {
+                                val targetId = prereqNode?.id ?: bkt?.missingPrerequisiteId ?: "math_b1_algebra"
+                                val targetTitle = prereqNode?.title ?: bkt?.missingPrerequisiteTitle ?: "Blok 1: Aljabar & Persamaan"
+                                val targetPillar = prereqNode?.pillar ?: "MATH"
+                                vm.requestFocusNavigation(
+                                    FocusNavigationRequest(
+                                        subTab = 2,
+                                        nodeId = targetId,
+                                        targetTitle = targetTitle,
+                                        category = targetPillar
+                                    )
+                                )
+                                inspectedNode = null
+                                onNavigateToFocus()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            PhosphorIcon(R.drawable.ic_lock, tint = LockInColors.OnAccent, size = 14.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "Latih Prasyarat: ${bkt?.missingPrerequisiteTitle ?: "Blok Sebelumnya"}",
+                                color = LockInColors.OnAccent,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        LiquidGlassButton(
+                            onClick = {
+                                vm.cycleMasteryStage(node)
+                                inspectedNode = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Ubah Tahap", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold) }
+                        LiquidGlassPrimaryButton(
+                            onClick = {
+                                val reqTab = when {
+                                    node.id == "eng_academic_writing" -> 3
+                                    node.pillar == "ENGLISH" -> 1
+                                    else -> 2
+                                }
+                                vm.requestFocusNavigation(
+                                    FocusNavigationRequest(
+                                        subTab = reqTab,
+                                        oralMode = if (node.id == "eng_interview_academic") 2 else 0,
+                                        nodeId = node.id,
+                                        targetTitle = node.title,
+                                        category = node.pillar
+                                    )
+                                )
+                                inspectedNode = null
+                                onNavigateToFocus()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Latihan", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold) }
+                    }
                 }
                 Spacer(Modifier.height(20.dp))
             }

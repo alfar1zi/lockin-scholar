@@ -188,10 +188,10 @@ object DailySchedulePlanner {
             if (block.category in setOf("PROJECT", "ADMIN", "DIAGNOSTIC")) return block
             val skill = bktById[block.linkedId] ?: return block
             if (skill.prerequisitesMet) return block
-            val prereqTitle = skill.missingPrerequisiteTitle?.substringBefore(" (")?.trim()
-            val prereqState = adaptivePlan?.skillStates?.firstOrNull {
-                prereqTitle != null && it.title.startsWith(prereqTitle) && it.prerequisitesMet
-            }
+            val prereqState = skill.missingPrerequisiteId?.let { pid -> bktById[pid] }
+                ?.takeIf { it.prerequisitesMet }
+                ?: adaptivePlan?.skillStates?.firstOrNull { it.prerequisitesMet && it.pillar == skill.pillar }
+                ?: adaptivePlan?.skillStates?.firstOrNull { it.prerequisitesMet }
             val targetId = prereqState?.nodeId ?: fallbackId
             val targetTitle = (prereqState?.title ?: fallbackTitle).substringBefore(" (").trim()
             val targetCat = when (prereqState?.pillar) {

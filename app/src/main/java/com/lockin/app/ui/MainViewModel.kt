@@ -33,6 +33,7 @@ import com.lockin.app.domain.DailySchedulePlanner
 import com.lockin.app.domain.DynamicApplicantProfile
 import com.lockin.app.domain.DynamicProfileEvaluator
 import com.lockin.app.domain.EvaluatedScholarship
+import com.lockin.app.domain.MasteryLevel
 import com.lockin.app.domain.NextActionRecommendation
 import com.lockin.app.domain.PracticeProblem
 import com.lockin.app.domain.RecommendationEngine
@@ -42,6 +43,7 @@ import com.lockin.app.domain.UploadVerificationEngine
 import com.lockin.app.domain.WeaknessAndAdaptiveEngine
 import com.lockin.app.domain.WeaknessReport
 import com.lockin.app.domain.WibTimeConverter
+import java.time.ZonedDateTime
 import com.lockin.app.ui.components.ScratchpadAnalysisResult
 import com.lockin.app.service.AppBlockerAccessibilityService
 import com.lockin.app.service.AppUpdateManager
@@ -92,6 +94,14 @@ data class FocusNavigationRequest(
     val nodeId: String? = null,
     val targetTitle: String? = null,
     val category: String? = null,
+    val nonce: Long = System.nanoTime()
+)
+
+data class LevelUpEvent(
+    val title: String,
+    val detail: String,
+    val unlockedNodeId: String? = null,
+    val unlockedLevel: Int? = null,
     val nonce: Long = System.nanoTime()
 )
 
@@ -166,6 +176,9 @@ class MainViewModel(
 
     private val _lastPracticeEval = MutableStateFlow<AnswerEvaluation?>(null)
     val lastPracticeEval: StateFlow<AnswerEvaluation?> = _lastPracticeEval
+
+    private val _lastLevelUpEvent = MutableStateFlow<LevelUpEvent?>(null)
+    val lastLevelUpEvent: StateFlow<LevelUpEvent?> = _lastLevelUpEvent
 
     private val _focusNavRequest = MutableStateFlow<FocusNavigationRequest?>(null)
     val focusNavRequest: StateFlow<FocusNavigationRequest?> = _focusNavRequest
@@ -574,14 +587,31 @@ class MainViewModel(
         }
     }
 
-    fun startFocusSession(title: String, category: String, linkedId: String, mode: String, minutes: Int) {
-        FocusTimerForegroundService.start(context, title, category, linkedId, mode, minutes)
+    fun startFocusSession(
+        title: String,
+        category: String,
+        linkedId: String,
+        mode: String,
+        minutes: Int,
+        blockApps: Boolean? = null
+    ) {
+        val isBreak = mode == "SHORT_BREAK" || mode == "LONG_BREAK"
+        val curState = uiState.value
+        val inStudySchedule = curState.settings.blockDuringSchedule &&
+            AppBlockerRuleEvaluator.findActiveStudyBlock(
+                curState.schedules,
+                ZonedDateTime.now(WibTimeConverter.WIB_ZONE)
+            ) != null
+        val effectiveBlockApps = if (isBreak) false else (blockApps ?: inStudySchedule)
+
+        FocusTimerForegroundService.start(context, title, category, linkedId, mode, minutes, effectiveBlockApps)
         refreshPermissionsAndApps()
         val perms = permissionsFlow.value
-        statusMsgFlow.value = if (perms.accessibility && perms.overlay) {
-            "Lock-In Aktif: sosmed & game dikunci otomatis (YouTube & Chrome tetap terbuka)."
-        } else {
-            "Timer Lock-In berjalan. Aktifkan Izin Aksesibilitas & Overlay di Setup agar aplikasi lain terkunci otomatis."
+        statusMsgFlow.value = when {
+            isBreak -> "Timer istirahat dimulai ($minutes menit). Aplikasi tidak diblokir."
+            !effectiveBlockApps -> "Belajar Tambahan berjalan ($minutes menit). Di luar jam belajar, aplikasi bebas."
+            perms.accessibility && perms.overlay -> "Jam Belajar / Lock-In Aktif: sosmed & game dikunci otomatis (WhatsApp, AI, Chrome & YouTube tetap terbuka)."
+            else -> "Timer Lock-In berjalan. Aktifkan Izin Aksesibilitas & Overlay di App Blocker agar sosmed terkunci saat jam belajar."
         }
     }
 
@@ -805,6 +835,14 @@ class MainViewModel(
         }
     }
 
+    fun clearLevelUpEvent() {
+        _lastLevelUpEvent.value = null
+    }
+
+    fun notifyMessage(message: String) {
+        statusMsgFlow.value = message
+    }
+
     fun submitPracticeAnswer(
         problem: PracticeProblem,
         userAnswer: String,
@@ -818,6 +856,7 @@ class MainViewModel(
             canvasErases = canvasAnalysis?.erasesCount ?: 0
         )
         _lastPracticeEval.value = eval
+        _lastLevelUpEvent.value = null
         val correct = eval.isCorrect
         val errTag = eval.errorTag
         val tip = if (!correct) {
@@ -826,24 +865,30 @@ class MainViewModel(
             canvasAnalysis?.workflowFeedback?.takeIf { it.isNotBlank() } ?: eval.diagnosticFeedback
         }
 
+        val snapshotState = uiState.value
+        val prevPlan = snapshotState.adaptivePlan
+        val prevSkill = prevPlan.skillStates.firstOrNull { it.nodeId == problem.nodeId }
+        val prevUnlockedBlocks = prevPlan.skillStates.filter { it.prerequisitesMet }.map { it.nodeId }.toSet()
+        val nowEpoch = System.currentTimeMillis()
+        val newAttempt = PracticeAttemptEntity(
+            id = "att_${UUID.randomUUID().toString().take(8)}",
+            nodeId = problem.nodeId,
+            topicLabel = problem.topicLabel,
+            difficulty = MasteryLevel.fromLevel(problem.level).code,
+            isCorrect = correct,
+            durationSeconds = durationSeconds.coerceAtLeast(1),
+            errorTag = errTag,
+            scratchpadStrokes = canvasAnalysis?.strokesCount ?: 0,
+            scratchpadErases = canvasAnalysis?.erasesCount ?: 0,
+            detectedStepsCount = canvasAnalysis?.detectedStepsCount ?: 0,
+            recognizedWorkflowNote = canvasAnalysis?.recognizedText.orEmpty(),
+            coachingTip = tip,
+            createdAtEpoch = nowEpoch
+        )
+
         viewModelScope.launch(Dispatchers.IO) {
-            db.practiceAttemptDao().insert(
-                PracticeAttemptEntity(
-                    id = "att_${UUID.randomUUID().toString().take(8)}",
-                    nodeId = problem.nodeId,
-                    topicLabel = problem.topicLabel,
-                    difficulty = problem.difficulty,
-                    isCorrect = correct,
-                    durationSeconds = durationSeconds.coerceAtLeast(1),
-                    errorTag = errTag,
-                    scratchpadStrokes = canvasAnalysis?.strokesCount ?: 0,
-                    scratchpadErases = canvasAnalysis?.erasesCount ?: 0,
-                    detectedStepsCount = canvasAnalysis?.detectedStepsCount ?: 0,
-                    recognizedWorkflowNote = canvasAnalysis?.recognizedText.orEmpty(),
-                    coachingTip = tip,
-                    createdAtEpoch = System.currentTimeMillis()
-                )
-            )
+            db.practiceAttemptDao().insert(newAttempt)
+            var updatedNodes = snapshotState.masteryNodes
             if (correct) {
                 val node = db.masteryDao().getById(problem.nodeId)
                 if (node != null) {
@@ -853,7 +898,49 @@ class MainViewModel(
                         nextCount >= node.targetProblems -> "PRACTICED"
                         else -> "LEARNED"
                     }
-                    db.masteryDao().update(node.copy(completedProblems = nextCount, stage = nextStage))
+                    val updatedNode = node.copy(completedProblems = nextCount, stage = nextStage)
+                    db.masteryDao().update(updatedNode)
+                    updatedNodes = updatedNodes.map { if (it.id == updatedNode.id) updatedNode else it }
+                }
+            }
+
+            // Detect deterministic level-up or new curriculum block unlock right after attempt
+            val nextPlan = AdaptiveLearningEngine.computePlan(
+                nowEpoch = nowEpoch,
+                masteryNodes = updatedNodes,
+                practiceAttempts = snapshotState.practiceAttempts + newAttempt,
+                oralRecordings = snapshotState.oralRecordings,
+                mextEnabled = snapshotState.settings.mextTrackEnabled
+            )
+            val nextSkill = nextPlan.skillStates.firstOrNull { it.nodeId == problem.nodeId }
+            val newlyUnlockedBlock = nextPlan.skillStates.firstOrNull {
+                it.prerequisitesMet && it.nodeId !in prevUnlockedBlocks
+            }
+
+            when {
+                newlyUnlockedBlock != null -> {
+                    val msg = "Naik Blok! ${newlyUnlockedBlock.title} resmi terbuka."
+                    _lastLevelUpEvent.value = LevelUpEvent(
+                        title = "Blok Baru Terbuka!",
+                        detail = "${newlyUnlockedBlock.title} kini siap dilatih mulai dari Lv 1 (Fondasi). Kamu juga sudah membuka Lv ${nextSkill?.unlockedLevel ?: 3} di blok ini.",
+                        unlockedNodeId = newlyUnlockedBlock.nodeId,
+                        unlockedLevel = nextSkill?.unlockedLevel
+                    )
+                    statusMsgFlow.value = msg
+                }
+                prevSkill != null && nextSkill != null && nextSkill.unlockedLevel > prevSkill.unlockedLevel -> {
+                    val newLvl = MasteryLevel.fromLevel(nextSkill.unlockedLevel)
+                    val msg = "Naik Level! ${newLvl.fullLabel} terbuka untuk ${nextSkill.title}."
+                    _lastLevelUpEvent.value = LevelUpEvent(
+                        title = "Naik ke ${newLvl.fullLabel}!",
+                        detail = "Kamu menuntaskan level sebelumnya dengan konsisten. Soal ${newLvl.fullLabel} kini aktif di ${nextSkill.title}.",
+                        unlockedNodeId = nextSkill.nodeId,
+                        unlockedLevel = newLvl.level
+                    )
+                    statusMsgFlow.value = msg
+                }
+                nextSkill?.remedialModeActive == true && !correct -> {
+                    statusMsgFlow.value = "Mode Remedial aktif: kuatkan 2 soal pondasi dulu sebelum lanjut ke Lv ${nextSkill.unlockedLevel}."
                 }
             }
         }
@@ -918,6 +1005,11 @@ class MainViewModel(
     }
 
     fun cycleMasteryStage(node: MasteryNodeEntity, proofNote: String = node.proofNote) {
+        val skill = uiState.value.adaptivePlan.skillStates.firstOrNull { it.nodeId == node.id }
+        if (skill != null && !skill.prerequisitesMet) {
+            statusMsgFlow.value = "Blok masih terkunci. ${skill.nextLevelRequirementText}."
+            return
+        }
         val next = when (node.stage) {
             "UNSTARTED" -> "LEARNED"
             "LEARNED" -> "PRACTICED"

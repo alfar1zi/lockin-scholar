@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lockin.app.R
 import com.lockin.app.data.local.StudyScheduleBlockEntity
+import com.lockin.app.domain.AppBlockerRuleEvaluator
 import com.lockin.app.domain.DailySchedulePlanner
 import com.lockin.app.domain.WibTimeConverter
 import com.lockin.app.ui.MainUiState
@@ -97,7 +98,12 @@ fun TodayScreen(
     val todaySchedules = state.recommendedTodaySchedule
     val eligibleList = state.evaluatedScholarships.filter { it.isEligibleNow }
     val nearest = eligibleList.firstOrNull() ?: state.evaluatedScholarships.firstOrNull()
-    val shieldActive = state.settings.focusShieldManualOn || state.timer.isRunning
+    val activeScheduleNow = remember(state.schedules, nowEpoch / 60_000L) {
+        AppBlockerRuleEvaluator.findActiveStudyBlock(state.schedules, wibNow)
+    }
+    val shieldActive = state.settings.focusShieldManualOn ||
+        (state.settings.blockDuringSchedule && activeScheduleNow != null) ||
+        (state.timer.isRunning && state.timer.blockApps)
     val streak = vm.computeStreakDays(state.sessions)
     val updateState by vm.appUpdateState.collectAsState()
 
@@ -227,7 +233,8 @@ fun TodayScreen(
                             state.timer.mode == "SHORT_BREAK" -> "Istirahat"
                             state.timer.mode == "LONG_BREAK" -> "Istirahat Panjang"
                             isDiagnosticHero -> "Langkah 1"
-                            shieldActive -> "Fokus Terkunci"
+                            state.timer.isRunning && !state.timer.blockApps -> "Belajar Tambahan"
+                            shieldActive -> "Jam Belajar Terkunci"
                             else -> "Sesi Berikutnya"
                         },
                         size = 188.dp,

@@ -190,9 +190,14 @@ fun BlockerSettingsScreen(
             BentoTile {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Aturan Lock-In", style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
-                    ToggleRow("Focus Shield Manual", state.settings.focusShieldManualOn) { vm.toggleManualShield(it) }
-                    ToggleRow("Auto-Blokir Saat Jadwal Belajar", state.settings.blockDuringSchedule) { vm.setBlockDuringSchedule(it) }
-                    ToggleRow("Batasi Kuota Harian", state.settings.enforceDailyQuota) { vm.setEnforceDailyQuota(it) }
+                    Text(
+                        "Blokir aktif otomatis saat jam belajar. Di luar jam belajar, sosmed tidak diblokir dan kamu tetap bebas memakai timer untuk belajar tambahan.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LockInColors.Muted
+                    )
+                    ToggleRow("Blokir Otomatis Saat Jam Belajar", state.settings.blockDuringSchedule) { vm.setBlockDuringSchedule(it) }
+                    ToggleRow("Kunci Manual Sekarang", state.settings.focusShieldManualOn) { vm.toggleManualShield(it) }
+                    ToggleRow("Batasi Kuota Harian (Di Luar Jam Belajar)", state.settings.enforceDailyQuota) { vm.setEnforceDailyQuota(it) }
                     ToggleRow("Strict Mode (Cooldown 30d + Math)", state.settings.strictModeEnabled) { vm.setStrictMode(it) }
                 }
             }

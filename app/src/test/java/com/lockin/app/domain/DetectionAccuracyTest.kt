@@ -697,4 +697,108 @@ class DetectionAccuracyTest {
         assertFalse("Single diagnostic probe must NOT immediately mark topic KUAT", alg.status == "KUAT")
         assertTrue("Overall readiness from 1 diagnostic probe must stay realistic (<= 30%), got ${plan.overallReadinessPercent}%", plan.overallReadinessPercent <= 30)
     }
+
+    @Test
+    fun progressiveLevelingGatesTrickyAndNextBlocksSequentially() {
+        val now = 2_000_000_000_000L
+        val nodes = listOf(
+            MasteryNodeEntity("math_b1_algebra", "MATH", "SCHOLARSHIP", 1, "Blok 1: Aljabar", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("math_b2_functions", "MATH", "SCHOLARSHIP", 2, "Blok 2: Fungsi", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("math_b3_trig", "MATH", "SCHOLARSHIP", 3, "Blok 3: Trigonometri", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("phys_mext_core", "PHYSICS", "SCHOLARSHIP", 11, "Fisika Dasar", "", 20, 0, 120, 0, "UNSTARTED", "", "[]")
+        )
+
+        // Start: Blok 1 unlocked at Lv 1 only; Blok 2, Blok 3, and Physics are gated
+        val startPlan = AdaptiveLearningEngine.computePlan(now, nodes, emptyList(), emptyList())
+        val b1Start = startPlan.skillStates.first { it.nodeId == "math_b1_algebra" }
+        val b2Start = startPlan.skillStates.first { it.nodeId == "math_b2_functions" }
+        assertTrue(b1Start.prerequisitesMet)
+        assertEquals(1, b1Start.unlockedLevel)
+        assertFalse("Blok 2 must be locked before Blok 1 clears Lv 1-2", b2Start.prerequisitesMet)
+        assertFalse("Lv 2 must be locked at start", AdaptiveLearningEngine.isLevelUnlocked(startPlan, "math_b1_algebra", 2))
+
+        // Pass 3 Foundation solves on Blok 1 -> unlocks Lv 2 AND Physics, while Blok 2 still stays locked!
+        val lv1Attempts = (1..3).map { i ->
+            PracticeAttemptEntity("f$i", "math_b1_algebra", "Aljabar Lv 1", "FOUNDATION", true, 30, "LANCAR", 2, 0, 2, "", "", now - (10 - i) * 60_000L)
+        }
+        val midPlan = AdaptiveLearningEngine.computePlan(now, nodes, lv1Attempts, emptyList())
+        val b1Mid = midPlan.skillStates.first { it.nodeId == "math_b1_algebra" }
+        val b2Mid = midPlan.skillStates.first { it.nodeId == "math_b2_functions" }
+        val physMid = midPlan.skillStates.first { it.nodeId == "phys_mext_core" }
+        assertEquals("3 Foundation solves must unlock Lv 2", 2, b1Mid.unlockedLevel)
+        assertTrue("Clearing Blok 1 Lv 1 must unlock Physics", physMid.prerequisitesMet)
+        assertFalse("Blok 2 must stay locked until Blok 1 clears Lv 2 too", b2Mid.prerequisitesMet)
+        assertFalse("Lv 3 Tricky must stay locked until Lv 2 is cleared", AdaptiveLearningEngine.isLevelUnlocked(midPlan, "math_b1_algebra", 3))
+
+        // Pass 3 Standard (Lv 2) solves on Blok 1 -> unlocks Lv 3 (Tricky) AND unlocks Blok 2 (while Blok 3 stays locked!)
+        val lv2Attempts = lv1Attempts + (1..3).map { i ->
+            PracticeAttemptEntity("s$i", "math_b1_algebra", "Aljabar Lv 2", "STANDARD", true, 32, "LANCAR", 2, 0, 2, "", "", now - (6 - i) * 60_000L)
+        }
+        val highPlan = AdaptiveLearningEngine.computePlan(now, nodes, lv2Attempts, emptyList())
+        val b1High = highPlan.skillStates.first { it.nodeId == "math_b1_algebra" }
+        val b2High = highPlan.skillStates.first { it.nodeId == "math_b2_functions" }
+        val b3High = highPlan.skillStates.first { it.nodeId == "math_b3_trig" }
+        assertEquals("3 Standard solves must unlock Lv 3 Tricky", 3, b1High.unlockedLevel)
+        assertTrue("Blok 1 must be marked cleared for next block", b1High.blockClearedForNext)
+        assertTrue("Clearing Blok 1 Lv 1-2 must unlock Blok 2", b2High.prerequisitesMet)
+        assertFalse("Blok 3 must STILL stay locked until Blok 2 is cleared", b3High.prerequisitesMet)
+
+        // Pass 3 Tricky (Lv 3) solves -> unlocks Lv 4 Master
+        val lv3Attempts = lv2Attempts + (1..3).map { i ->
+            PracticeAttemptEntity("t$i", "math_b1_algebra", "Aljabar Lv 3", "TRICKY", true, 40, "LANCAR", 2, 0, 2, "", "", now - (3 - i) * 60_000L)
+        }
+        val masterPlan = AdaptiveLearningEngine.computePlan(now, nodes, lv3Attempts, emptyList())
+        assertEquals(4, masterPlan.skillStates.first { it.nodeId == "math_b1_algebra" }.unlockedLevel)
+    }
+
+    @Test
+    fun consecutiveFailuresActivateRemedialStepDownAndRecoverAfterTwoCorrect() {
+        val now = 2_000_000_000_000L
+        val nodes = listOf(
+            MasteryNodeEntity("math_b1_algebra", "MATH", "SCHOLARSHIP", 1, "Blok 1: Aljabar", "", 20, 0, 120, 0, "UNSTARTED", "", "[]")
+        )
+        val lv1Passed = (1..3).map { i ->
+            PracticeAttemptEntity("f$i", "math_b1_algebra", "Aljabar", "FOUNDATION", true, 28, "LANCAR", 2, 0, 2, "", "", now - (10 - i) * 60_000L)
+        }
+        val twoFailsAtLv2 = lv1Passed + listOf(
+            PracticeAttemptEntity("fail1", "math_b1_algebra", "Aljabar", "STANDARD", false, 55, "SALAH_TANDA", 2, 1, 2, "", "", now - 120_000L),
+            PracticeAttemptEntity("fail2", "math_b1_algebra", "Aljabar", "STANDARD", false, 60, "SALAH_TANDA", 2, 2, 2, "", "", now - 60_000L)
+        )
+        val remedialPlan = AdaptiveLearningEngine.computePlan(now, nodes, twoFailsAtLv2, emptyList())
+        val remSkill = remedialPlan.skillStates.first()
+        assertTrue("2 consecutive failures must activate remedial mode", remSkill.remedialModeActive)
+        assertEquals("Remedial mode must step recommendedLevel down to Lv 1", 1, remSkill.recommendedLevel)
+
+        val recovered = twoFailsAtLv2 + listOf(
+            PracticeAttemptEntity("ok1", "math_b1_algebra", "Aljabar", "FOUNDATION", true, 25, "LANCAR", 2, 0, 2, "", "", now - 30_000L),
+            PracticeAttemptEntity("ok2", "math_b1_algebra", "Aljabar", "FOUNDATION", true, 24, "LANCAR", 2, 0, 2, "", "", now - 10_000L)
+        )
+        val recoveredPlan = AdaptiveLearningEngine.computePlan(now, nodes, recovered, emptyList())
+        assertFalse("2 consecutive correct solves must clear remedial mode", recoveredPlan.skillStates.first().remedialModeActive)
+    }
+
+    @Test
+    fun fourLevelProblemGeneratorProducesValidSolutionsAcrossAllNineTopics() {
+        val nodeIds = listOf(
+            "math_b1_algebra", "math_b2_functions", "math_b3_trig", "math_b4_calculus",
+            "math_b5_sequences", "math_b6_combinatorics", "math_b7_matrices_vectors",
+            "math_b8_logic", "phys_mext_core"
+        )
+        for (nodeId in nodeIds) {
+            for (lvl in 1..4) {
+                val p = PracticeAndPromptGenerator.generateMathOrPhysicsProblem(nodeId, seed = (nodeId.hashCode() + lvl * 97).toLong(), forcedLevel = lvl)
+                assertEquals("Level metadata must match requested level for $nodeId", lvl, p.level)
+                assertTrue("Question must not be blank for $nodeId Lv $lvl", p.question.isNotBlank())
+                assertTrue("Solution steps must exist for $nodeId Lv $lvl", p.solutionSteps.isNotEmpty())
+                if (p.expectedNumericAnswer != null) {
+                    val ev = AnswerEvaluator.evaluate(p, p.expectedNumericAnswer.toString(), durationSeconds = 25)
+                    assertTrue("Exact numeric answer must pass AnswerEvaluator for $nodeId Lv $lvl (ans=${p.expectedNumericAnswer})", ev.isCorrect)
+                } else {
+                    assertTrue("Text problem must have acceptedTextAnswers for $nodeId Lv $lvl", p.acceptedTextAnswers.isNotEmpty())
+                    val ev = AnswerEvaluator.evaluate(p, p.acceptedTextAnswers.first(), durationSeconds = 25)
+                    assertTrue("Accepted text answer must pass AnswerEvaluator for $nodeId Lv $lvl", ev.isCorrect)
+                }
+            }
+        }
+    }
 }

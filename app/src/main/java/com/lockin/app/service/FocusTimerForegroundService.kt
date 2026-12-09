@@ -40,6 +40,7 @@ data class FocusTimerUiState(
     val totalSeconds: Int = 50 * 60,
     val remainingSeconds: Int = 50 * 60,
     val startedAtEpoch: Long = 0L,
+    val blockApps: Boolean = false,
     val justFinishedPhase: String? = null
 )
 
@@ -87,7 +88,8 @@ class FocusTimerForegroundService : Service() {
                 val linkedId = intent.getStringExtra(EXTRA_LINKED_ID) ?: ""
                 val mode = intent.getStringExtra(EXTRA_MODE) ?: "DEEP_WORK"
                 val minutes = intent.getIntExtra(EXTRA_MINUTES, 50).coerceAtLeast(1)
-                startSession(title, category, linkedId, mode, minutes * 60)
+                val blockApps = intent.getBooleanExtra(EXTRA_BLOCK_APPS, false)
+                startSession(title, category, linkedId, mode, minutes * 60, blockApps)
             }
             ACTION_PAUSE -> pauseSession()
             ACTION_RESUME -> resumeSession()
@@ -97,10 +99,12 @@ class FocusTimerForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startSession(title: String, category: String, linkedId: String, mode: String, totalSec: Int) {
+    private fun startSession(title: String, category: String, linkedId: String, mode: String, totalSec: Int, blockApps: Boolean) {
         stoppingGuard.set(false)
         val now = System.currentTimeMillis()
         targetEndEpochMs = now + totalSec * 1000L
+        val isBreak = mode == "SHORT_BREAK" || mode == "LONG_BREAK"
+        val effectiveBlock = !isBreak && blockApps
         FocusTimerStateHolder.update {
             FocusTimerUiState(
                 isRunning = true,
@@ -111,7 +115,8 @@ class FocusTimerForegroundService : Service() {
                 mode = mode,
                 totalSeconds = totalSec,
                 remainingSeconds = totalSec,
-                startedAtEpoch = now
+                startedAtEpoch = now,
+                blockApps = effectiveBlock
             )
         }
         scope.launch {
@@ -121,7 +126,8 @@ class FocusTimerForegroundService : Service() {
                 category = category,
                 linkedId = linkedId,
                 mode = mode,
-                endsAtEpoch = targetEndEpochMs
+                endsAtEpoch = targetEndEpochMs,
+                blockApps = effectiveBlock
             )
         }
         val notif = buildNotification()
@@ -154,7 +160,8 @@ class FocusTimerForegroundService : Service() {
                 category = cur.category,
                 linkedId = cur.linkedId,
                 mode = cur.mode,
-                endsAtEpoch = targetEndEpochMs
+                endsAtEpoch = targetEndEpochMs,
+                blockApps = cur.blockApps
             )
         }
         launchTicker()
@@ -246,7 +253,7 @@ class FocusTimerForegroundService : Service() {
         val n = NotificationCompat.Builder(this, LockInApp.CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_lockin)
             .setLargeIcon(logoBitmap)
-            .setColor(0xFF4A6B5D.toInt())
+            .setColor(0xFF3E523A.toInt())
             .setContentTitle("Sesi Lock-In Selesai ($mins menit)")
             .setContentText("Tercatat untuk: $title. Istirahat sejenak atau lanjut blok berikutnya.")
             .setContentIntent(openIntent)
@@ -280,12 +287,20 @@ class FocusTimerForegroundService : Service() {
         )
 
         val logoBitmap = cachedLogoBitmap ?: BitmapFactory.decodeResource(resources, R.drawable.logo_lockin)
+        val isBreak = cur.mode == "SHORT_BREAK" || cur.mode == "LONG_BREAK"
+        val notifBody = when {
+            isBreak -> "Istirahat sejenak · Sosmed bebas"
+            cur.isPaused && cur.blockApps -> "Dijeda · Kunci sosmed sesi masih aktif"
+            cur.isPaused -> "Dijeda · Belajar tambahan (sosmed bebas)"
+            cur.blockApps -> "Fokus Terkunci · Sosmed diblokir | WhatsApp, AI, Chrome & YouTube bebas"
+            else -> "Belajar Tambahan · Timer fokus berjalan tanpa blokir aplikasi"
+        }
         return NotificationCompat.Builder(this, LockInApp.CHANNEL_TIMER)
             .setSmallIcon(R.drawable.ic_stat_lockin)
             .setLargeIcon(logoBitmap)
-            .setColor(0xFF4A6B5D.toInt())
+            .setColor(0xFF3E523A.toInt())
             .setContentTitle("${cur.title} · $timeText")
-            .setContentText(if (cur.isPaused) "Dijeda, App Blocker tetap aktif" else "App Blocker aktif | WhatsApp, AI, Chrome & YouTube bebas")
+            .setContentText(notifBody)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
@@ -316,6 +331,7 @@ class FocusTimerForegroundService : Service() {
         const val EXTRA_LINKED_ID = "extra_linked_id"
         const val EXTRA_MODE = "extra_mode"
         const val EXTRA_MINUTES = "extra_minutes"
+        const val EXTRA_BLOCK_APPS = "extra_block_apps"
 
         private const val NOTIF_ID = 1001
         private const val NOTIF_DONE_ID = 1002
@@ -326,7 +342,8 @@ class FocusTimerForegroundService : Service() {
             category: String,
             linkedId: String,
             mode: String,
-            minutes: Int
+            minutes: Int,
+            blockApps: Boolean = false
         ) {
             val intent = Intent(context, FocusTimerForegroundService::class.java).apply {
                 action = ACTION_START
@@ -335,6 +352,7 @@ class FocusTimerForegroundService : Service() {
                 putExtra(EXTRA_LINKED_ID, linkedId)
                 putExtra(EXTRA_MODE, mode)
                 putExtra(EXTRA_MINUTES, minutes)
+                putExtra(EXTRA_BLOCK_APPS, blockApps)
             }
             context.startForegroundService(intent)
         }

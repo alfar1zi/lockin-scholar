@@ -25,9 +25,10 @@ data class LockInSettings(
     val activeFocusLinkedId: String = "",
     val activeFocusMode: String = "DEEP_WORK",
     val activeFocusEndsAtEpoch: Long = 0L,
+    val activeFocusBlockApps: Boolean = false,
     val strictModeEnabled: Boolean = true,
     val blockDuringSchedule: Boolean = true,
-    val enforceDailyQuota: Boolean = true,
+    val enforceDailyQuota: Boolean = false,
     val mextTrackEnabled: Boolean = false,
     val weeklyGoalHours: Int = 20,
     val githubUsername: String = "",
@@ -63,6 +64,7 @@ class LockInPreferences(private val context: Context) {
         val ACTIVE_LINKED_ID = stringPreferencesKey("active_linked_id")
         val ACTIVE_MODE = stringPreferencesKey("active_mode")
         val ACTIVE_ENDS_AT = longPreferencesKey("active_ends_at")
+        val ACTIVE_BLOCK_APPS = booleanPreferencesKey("active_block_apps")
         val STRICT_MODE = booleanPreferencesKey("strict_mode")
         val BLOCK_SCHEDULE = booleanPreferencesKey("block_schedule")
         val ENFORCE_QUOTA = booleanPreferencesKey("enforce_quota")
@@ -101,9 +103,10 @@ class LockInPreferences(private val context: Context) {
             activeFocusLinkedId = prefs[Keys.ACTIVE_LINKED_ID] ?: "",
             activeFocusMode = prefs[Keys.ACTIVE_MODE] ?: "DEEP_WORK",
             activeFocusEndsAtEpoch = prefs[Keys.ACTIVE_ENDS_AT] ?: 0L,
+            activeFocusBlockApps = prefs[Keys.ACTIVE_BLOCK_APPS] ?: false,
             strictModeEnabled = prefs[Keys.STRICT_MODE] ?: true,
             blockDuringSchedule = prefs[Keys.BLOCK_SCHEDULE] ?: true,
-            enforceDailyQuota = prefs[Keys.ENFORCE_QUOTA] ?: true,
+            enforceDailyQuota = prefs[Keys.ENFORCE_QUOTA] ?: false,
             mextTrackEnabled = prefs[Keys.MEXT_ENABLED] ?: false,
             weeklyGoalHours = prefs[Keys.WEEKLY_GOAL_HOURS] ?: 20,
             githubUsername = prefs[Keys.GH_USER] ?: "",
@@ -143,7 +146,8 @@ class LockInPreferences(private val context: Context) {
         category: String = "MATH",
         linkedId: String = "",
         mode: String = "DEEP_WORK",
-        endsAtEpoch: Long = 0L
+        endsAtEpoch: Long = 0L,
+        blockApps: Boolean = false
     ) {
         context.lockInDataStore.edit {
             it[Keys.FOCUS_TIMER_RUNNING] = running
@@ -152,6 +156,7 @@ class LockInPreferences(private val context: Context) {
             it[Keys.ACTIVE_LINKED_ID] = linkedId
             it[Keys.ACTIVE_MODE] = mode
             it[Keys.ACTIVE_ENDS_AT] = endsAtEpoch
+            it[Keys.ACTIVE_BLOCK_APPS] = running && blockApps
         }
     }
 

@@ -32,11 +32,39 @@ class AppBlockerRuleEvaluatorTest {
     }
 
     @Test
-    fun blocksSocialDuringActiveFocusTimer() {
-        val settings = LockInSettings(focusTimerRunning = true)
-        val res = AppBlockerRuleEvaluator.evaluate(igPkg, settings, rules, emptyList(), monday830)
-        assertTrue(res.shouldBlock)
+    fun extraFocusOutsideStudyHoursDoesNotBlockUnlessOptedIn() {
+        val extraFreeSettings = LockInSettings(
+            focusTimerRunning = true,
+            activeFocusBlockApps = false,
+            focusShieldManualOn = false,
+            blockDuringSchedule = true,
+            enforceDailyQuota = false
+        )
+        assertFalse(
+            "Voluntary extra focus outside study hours must NOT block social media by default",
+            AppBlockerRuleEvaluator.evaluate(igPkg, extraFreeSettings, rules, emptyList(), monday830).shouldBlock
+        )
+
+        val extraOptInLock = extraFreeSettings.copy(activeFocusBlockApps = true)
+        val res = AppBlockerRuleEvaluator.evaluate(igPkg, extraOptInLock, rules, emptyList(), monday830)
+        assertTrue("Extra focus WITH explicit opt-in lock should block social media", res.shouldBlock)
         assertEquals(BlockDecisionReason.FOCUS_ACTIVE, res.reason)
+    }
+
+    @Test
+    fun defaultSettingsOutsideScheduleNeverBlockSocialApps() {
+        val defaultSettings = LockInSettings()
+        assertFalse(
+            "Default settings outside study schedule must allow social media",
+            AppBlockerRuleEvaluator.evaluate(
+                igPkg,
+                defaultSettings,
+                rules,
+                emptyList(),
+                monday830,
+                todayUsageMinutesByPackage = mapOf(igPkg to 45)
+            ).shouldBlock
+        )
     }
 
     @Test
