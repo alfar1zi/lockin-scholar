@@ -91,7 +91,7 @@ jobs:
         run: |
           mkdir -p release-assets
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          APK_DST="release-assets/LockIn-OS-${TAG_NAME}.apk"
+          APK_DST="release-assets/Scholarin-${TAG_NAME}.apk"
           cp "$APK_SRC" "$APK_DST"
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1)
           if [ -z "$APKSIGNER" ]; then
@@ -104,7 +104,7 @@ jobs:
             echo "ERROR: APK was signed with debug key instead of release keystore!" >&2
             exit 1
           fi
-          (cd release-assets && sha256sum "LockIn-OS-${TAG_NAME}.apk" > checksums.txt)
+          (cd release-assets && sha256sum "Scholarin-${TAG_NAME}.apk" > checksums.txt)
           cat release-assets/checksums.txt
 
       - name: Publish GitHub Release
@@ -115,7 +115,7 @@ jobs:
           VERSION_CODE: ${{ steps.ver.outputs.version_code }}
           IS_PRERELEASE: ${{ steps.ver.outputs.is_prerelease }}
         run: |
-          APK_PATH="release-assets/LockIn-OS-${TAG_NAME}.apk"
+          APK_PATH="release-assets/Scholarin-${TAG_NAME}.apk"
           SUM_PATH="release-assets/checksums.txt"
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$APK_PATH" "$SUM_PATH" --clobber
@@ -126,7 +126,7 @@ jobs:
             fi
             gh release create "$TAG_NAME" "$APK_PATH" "$SUM_PATH" \
               $PRE_FLAG \
-              --title "Lock-In OS ${TAG_NAME}" \
+              --title "Scholarin ${TAG_NAME}" \
               --notes "Signed release build v${VERSION_NAME} (Build ${VERSION_CODE}). Verifies SHA-256 checksum and preserves Room BKT mastery, recordings, and settings during in-app auto-update." \
               --generate-notes
           fi

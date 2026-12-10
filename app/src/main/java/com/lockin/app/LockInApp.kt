@@ -54,7 +54,7 @@ class LockInApp : Application() {
             "Focus Timer",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Timer Deep Work dan Lock-In yang berjalan di latar belakang"
+            description = "Timer Deep Work dan Scholarin Focus yang berjalan di latar belakang"
         }
         val reminderChannel = NotificationChannel(
             CHANNEL_REMINDERS,

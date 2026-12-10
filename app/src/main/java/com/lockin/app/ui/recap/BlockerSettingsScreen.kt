@@ -152,7 +152,7 @@ fun BlockerSettingsScreen(
                     }
                     if (!state.permissions.accessibility) {
                         Text(
-                            text = "Catatan Android 13-15: jika tombol Aksesibilitas terkunci (Setelan Terbatas), buka Info Aplikasi Lock-In OS -> ketuk titik 3 kanan atas -> Izinkan setelan terbatas.",
+                            text = "Catatan Android 13-15: jika tombol Aksesibilitas terkunci (Setelan Terbatas), buka Info Aplikasi Scholarin -> ketuk titik 3 kanan atas -> Izinkan setelan terbatas.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LockInColors.Muted
                         )
@@ -189,7 +189,7 @@ fun BlockerSettingsScreen(
         item {
             BentoTile {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Aturan Lock-In", style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
+                    Text("Aturan App Blocker", style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
                     Text(
                         "Blokir aktif otomatis saat jam belajar. Di luar jam belajar, sosmed tidak diblokir dan kamu tetap bebas memakai timer untuk belajar tambahan.",
                         style = MaterialTheme.typography.bodySmall,

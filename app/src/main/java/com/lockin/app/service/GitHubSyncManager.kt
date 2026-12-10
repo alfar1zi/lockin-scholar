@@ -49,7 +49,7 @@ class GitHubSyncManager(
                 val reqBuilder = Request.Builder()
                     .url("https://api.github.com/users/$cleanUser/repos?per_page=100&sort=updated")
                     .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", "LockIn-OS-Android")
+                    .header("User-Agent", "Scholarin-Android")
 
                 if (token.isNotBlank()) {
                     reqBuilder.header("Authorization", "Bearer ${token.trim()}")

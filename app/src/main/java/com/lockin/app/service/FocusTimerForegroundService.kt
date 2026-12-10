@@ -254,7 +254,7 @@ class FocusTimerForegroundService : Service() {
             .setSmallIcon(R.drawable.ic_stat_lockin)
             .setLargeIcon(logoBitmap)
             .setColor(0xFF3E523A.toInt())
-            .setContentTitle("Sesi Lock-In Selesai ($mins menit)")
+            .setContentTitle("Sesi Fokus Scholarin Selesai ($mins menit)")
             .setContentText("Tercatat untuk: $title. Istirahat sejenak atau lanjut blok berikutnya.")
             .setContentIntent(openIntent)
             .setAutoCancel(true)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Lock-In OS</string>
-    <string name="accessibility_service_label">Lock-In App Blocker</string>
-    <string name="accessibility_service_description">Deteksi pembukaan aplikasi sosmed/distraksi secara lokal saat mode Focus atau jadwal belajar aktif, sambil tetap mengizinkan YouTube dan Chrome.</string>
+    <string name="app_name">Scholarin</string>
+    <string name="accessibility_service_label">Scholarin App Blocker</string>
+    <string name="accessibility_service_description">Deteksi pembukaan aplikasi sosmed/distraksi secara lokal saat jadwal belajar atau fokus terkunci aktif, sambil tetap mengizinkan WhatsApp, Gemini, ChatGPT, Chrome, dan YouTube.</string>
 </resources>

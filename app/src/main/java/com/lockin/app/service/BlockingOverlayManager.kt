@@ -99,7 +99,7 @@ class BlockingOverlayManager(private val context: Context) {
 
         val badge = TextView(context).apply {
             text = when (reason) {
-                BlockDecisionReason.FOCUS_ACTIVE -> "LOCK-IN FOCUS SHIELD AKTIF"
+                BlockDecisionReason.FOCUS_ACTIVE -> "SCHOLARIN FOCUS SHIELD AKTIF"
                 BlockDecisionReason.SCHEDULE_ACTIVE -> "JADWAL BELAJAR AKTIF (WIB)"
                 BlockDecisionReason.QUOTA_EXCEEDED -> "KUOTA HARIAN HABIS"
             }
@@ -137,7 +137,7 @@ class BlockingOverlayManager(private val context: Context) {
         }
 
         val returnBtn = Button(context).apply {
-            text = "Kembali ke Lock-In OS"
+            text = "Kembali ke Scholarin"
             isAllCaps = false
             setTextColor(Color.parseColor("#FAFBF8"))
             textSize = 15f

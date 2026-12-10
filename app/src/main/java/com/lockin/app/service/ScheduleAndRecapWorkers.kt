@@ -207,7 +207,7 @@ class ScholarshipAutoDiscoveryWorker(
 class ScheduleReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val title = intent.getStringExtra("title") ?: "Jadwal Belajar"
-        val category = intent.getStringExtra("category") ?: "LOCK-IN"
+        val category = intent.getStringExtra("category") ?: "SCHOLARIN"
         val duration = intent.getIntExtra("duration", 60)
         val reqCode = intent.getIntExtra("reqCode", 2001)
 
@@ -300,7 +300,7 @@ class DailyBriefingWorker(
             .setSmallIcon(R.drawable.ic_stat_lockin)
             .setLargeIcon(BitmapFactory.decodeResource(applicationContext.resources, R.drawable.logo_lockin))
             .setColor(0xFF3E523A.toInt())
-            .setContentTitle("Target Lock-In Hari Ini")
+            .setContentTitle("Target Belajar Scholarin Hari Ini")
             .setContentText("$pendingDocs dokumen beasiswa masih perlu disiapkan. Jangan lupa slot Portofolio & Math.")
             .setContentIntent(openIntent)
             .setAutoCancel(true)
@@ -332,7 +332,7 @@ class WeeklyRecapWorker(
             .setSmallIcon(R.drawable.ic_stat_lockin)
             .setLargeIcon(BitmapFactory.decodeResource(applicationContext.resources, R.drawable.logo_lockin))
             .setColor(0xFF3E523A.toInt())
-            .setContentTitle("Weekly Lock-In Recap Siap")
+            .setContentTitle("Weekly Recap Scholarin Siap")
             .setContentText("${totalMins / 60}j ${totalMins % 60}m fokus · $blockedCount distraksi sosmed ditahan minggu ini.")
             .setContentIntent(openIntent)
             .setAutoCancel(true)
@@ -410,7 +410,7 @@ class AppUpdateCheckWorker(
             .setSmallIcon(R.drawable.ic_stat_lockin)
             .setLargeIcon(BitmapFactory.decodeResource(applicationContext.resources, R.drawable.logo_lockin))
             .setColor(0xFF3E523A.toInt())
-            .setContentTitle("Update Lock-In OS ${info.tagName} Tersedia")
+            .setContentTitle("Update Scholarin ${info.tagName} Tersedia")
             .setContentText("Ketuk untuk unduh & pasang aman (progress BKT & jadwal tetap utuh).")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(openIntent)

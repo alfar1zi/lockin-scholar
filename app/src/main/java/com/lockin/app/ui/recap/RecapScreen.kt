@@ -467,7 +467,7 @@ fun RecapScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     LiquidGlassButton(
-                        onClick = { exportBackupLauncher.launch("lockin-backup.json") },
+                        onClick = { exportBackupLauncher.launch("scholarin-backup.json") },
                         modifier = Modifier.weight(1f)
                     ) {
                         PhosphorIcon(R.drawable.ic_download, tint = LockInColors.AccentHi, size = 14.dp)
@@ -502,7 +502,7 @@ fun RecapScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Lock-In OS v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                    Text("Scholarin v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
                     StatusPill("Build ${BuildConfig.VERSION_CODE}")
                 }
                 Text(

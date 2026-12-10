@@ -86,7 +86,7 @@ class AppUpdateManager(
             val request = Request.Builder()
                 .url("https://api.github.com/repos/$cleanRepo/releases/latest")
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "LockIn-OS/$currentVersion")
+                .header("User-Agent", "Scholarin/$currentVersion")
                 .build()
 
             http.newCall(request).execute().use { resp ->
@@ -146,7 +146,7 @@ class AppUpdateManager(
 
             val apkReq = Request.Builder()
                 .url(info.apkUrl)
-                .header("User-Agent", "LockIn-OS/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "Scholarin/${BuildConfig.VERSION_NAME}")
                 .build()
 
             val digest = MessageDigest.getInstance("SHA-256")
@@ -209,7 +209,7 @@ class AppUpdateManager(
             }
             val checksumReq = Request.Builder()
                 .url(checksumsUrl)
-                .header("User-Agent", "LockIn-OS/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "Scholarin/${BuildConfig.VERSION_NAME}")
                 .build()
             val checksumText = http.newCall(checksumReq).execute().use { resp ->
                 if (!resp.isSuccessful) {

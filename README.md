@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="docs/assets/logo.png" alt="Lock-In OS App Logo" width="112" />
+  <img src="docs/assets/logo.png" alt="Scholarin App Logo" width="112" />
 
-  <h1>Lock-In OS</h1>
+  <h1>Scholarin</h1>
 
   <p>
     <strong>Native Android adaptive study engine, multi-modal detection lab, and scholarship execution companion.</strong><br />
@@ -70,7 +70,7 @@ Curated views from Android 15 (API 35) showing the **Light-Only Warm Sage & Line
 
 ## System Architecture
 
-Lock-In OS runs **100% on-device** for all core detection, adaptive modeling, and focus blocking. Network access is isolated strictly to GitHub Releases auto-update, GitHub portfolio sync, and optional scholarship feed refresh.
+Scholarin runs **100% on-device** for all core detection, adaptive modeling, and focus blocking. Network access is isolated strictly to GitHub Releases auto-update, GitHub portfolio sync, and optional scholarship feed refresh.
 
 ```mermaid
 flowchart TB
@@ -155,7 +155,7 @@ sequenceDiagram
     participant Dev as Developer
     participant CI as GitHub Actions
     participant GH as GitHub Releases
-    participant App as Lock-In OS (Android)
+    participant App as Scholarin (Android)
     participant OS as Android PackageInstaller
 
     Dev->>CI: git tag v2.x.y && git push origin v2.x.y
@@ -163,7 +163,7 @@ sequenceDiagram
     CI->>CI: Compute monotonic versionCode (major*10000 + minor*100 + patch)
     CI->>CI: Build & sign Release APK with permanent keystore secrets
     CI->>CI: Verify v2/v3 cert (reject debug key) & generate checksums.txt
-    CI->>GH: Publish LockIn-OS-v2.x.y.apk + checksums.txt
+    CI->>GH: Publish Scholarin-v2.x.y.apk + checksums.txt
 
     App->>GH: Silent check GET /repos/alfar1zi/lockin-scholar/releases/latest
     GH-->>App: Release metadata (tag_name, APK URL, checksums.txt URL)
@@ -270,10 +270,10 @@ Designed specifically for calm, long multi-hour study sessions without harsh pur
 1. Commit your verified changes on `main`.
 2. Push a SemVer tag:
    ```bash
-   git tag -a v2.1.0 -m "Lock-In OS v2.1.0"
+   git tag -a v2.6.0 -m "Scholarin v2.6.0"
    git push origin v2.1.0
    ```
-3. GitHub Actions automatically runs all unit tests, builds the signed Release APK with `versionCode = 20100`, verifies the release certificate, uploads `LockIn-OS-v2.1.0.apk` + `checksums.txt`, and publishes the GitHub Release.
-4. Every installed Lock-In OS app detects the new tag on launch (or via **Recap -> Cek Update**) and updates safely in place without losing progress.
+3. GitHub Actions automatically runs all unit tests, builds the signed Release APK with `versionCode = 20600`, verifies the release certificate, uploads `Scholarin-v2.6.0.apk` + `checksums.txt`, and publishes the GitHub Release.
+4. Every installed Scholarin app detects the new tag on launch (or via **Recap -> Cek Update**) and updates safely in place without losing progress.
 
 > **Security note:** Keystores (`.jks`), `signing.properties`, and `local.properties` are strictly gitignored. CI signing relies exclusively on encrypted repository secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).

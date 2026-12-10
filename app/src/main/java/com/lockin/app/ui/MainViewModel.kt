@@ -460,7 +460,7 @@ class MainViewModel(
                             statusMessage = "Aplikasi sudah versi terbaru (v${com.lockin.app.BuildConfig.VERSION_NAME})."
                         )
                         if (!silent) {
-                            statusMsgFlow.value = "Lock-In OS sudah versi terbaru (v${com.lockin.app.BuildConfig.VERSION_NAME})."
+                            statusMsgFlow.value = "Scholarin sudah versi terbaru (v${com.lockin.app.BuildConfig.VERSION_NAME})."
                         }
                     }
                 }
@@ -498,7 +498,7 @@ class MainViewModel(
             if (!appUpdateManager.canRequestPackageInstalls()) {
                 _appUpdateState.value = currentState.copy(
                     needsInstallPermission = true,
-                    statusMessage = "Aktifkan izin pasang aplikasi untuk Lock-In OS, lalu kembali ke aplikasi."
+                    statusMessage = "Aktifkan izin pasang aplikasi untuk Scholarin, lalu kembali ke aplikasi."
                 )
                 appUpdateManager.openInstallPermissionSettings()
                 return
@@ -543,7 +543,7 @@ class MainViewModel(
                         needsInstallPermission = true,
                         statusMessage = "APK terverifikasi & backup pra-update tersimpan. Izinkan pemasangan lalu kembali ke aplikasi."
                     )
-                    statusMsgFlow.value = "Izinkan Lock-In OS memasang update, lalu kembali ke aplikasi."
+                    statusMsgFlow.value = "Izinkan Scholarin memasang update, lalu kembali ke aplikasi."
                     appUpdateManager.openInstallPermissionSettings()
                 } else {
                     _appUpdateState.value = _appUpdateState.value.copy(
@@ -611,8 +611,8 @@ class MainViewModel(
         statusMsgFlow.value = when {
             isBreak -> "Timer istirahat dimulai ($minutes menit). Aplikasi tidak diblokir."
             !effectiveBlockApps -> "Belajar Tambahan berjalan ($minutes menit). Di luar jam belajar, aplikasi bebas."
-            perms.accessibility && perms.overlay -> "Jam Belajar / Lock-In Aktif: sosmed & game dikunci otomatis (WhatsApp, AI, Chrome & YouTube tetap terbuka)."
-            else -> "Timer Lock-In berjalan. Aktifkan Izin Aksesibilitas & Overlay di App Blocker agar sosmed terkunci saat jam belajar."
+            perms.accessibility && perms.overlay -> "Jam Belajar / Focus Shield Aktif: sosmed & game dikunci otomatis (WhatsApp, AI, Chrome & YouTube tetap terbuka)."
+            else -> "Timer Fokus berjalan. Aktifkan Izin Aksesibilitas & Overlay di App Blocker agar sosmed terkunci saat jam belajar."
         }
     }
 
@@ -1005,7 +1005,7 @@ class MainViewModel(
         val nextBlock = uiState.value.recommendedTodaySchedule.firstOrNull()
         val nearest = uiState.value.evaluatedScholarships.firstOrNull()
         val intent = android.content.Intent(context, com.lockin.app.service.ScheduleReminderReceiver::class.java).apply {
-            putExtra("title", nextBlock?.title ?: nearest?.scholarship?.name ?: "Lock-In Focus")
+            putExtra("title", nextBlock?.title ?: nearest?.scholarship?.name ?: "Scholarin Focus")
             putExtra("category", nextBlock?.category ?: "WIB")
             putExtra("duration", nextBlock?.durationMinutes ?: 45)
             putExtra("reqCode", 4099)
