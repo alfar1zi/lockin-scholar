@@ -107,6 +107,9 @@ interface MasteryDao {
 
     @Query("UPDATE mastery_nodes SET completedProblems = completedProblems + :delta WHERE id = :id")
     suspend fun addProblems(id: String, delta: Int)
+
+    @Query("UPDATE mastery_nodes SET completedProblems = 0, loggedMinutes = 0, stage = 'UNSTARTED', proofNote = ''")
+    suspend fun resetAllProgress()
 }
 
 @Dao
@@ -191,6 +194,9 @@ interface OralRecordingDao {
 
     @Query("DELETE FROM oral_recordings WHERE id LIKE 'diag_%'")
     suspend fun deleteDiagnosticSeeds()
+
+    @Query("DELETE FROM oral_recordings")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -212,6 +218,9 @@ interface PracticeAttemptDao {
 
     @Query("DELETE FROM practice_attempts WHERE difficulty = 'DIAGNOSTIC' OR id LIKE 'diag_%'")
     suspend fun deleteDiagnosticSeeds()
+
+    @Query("DELETE FROM practice_attempts")
+    suspend fun deleteAll()
 }
 
 @Dao

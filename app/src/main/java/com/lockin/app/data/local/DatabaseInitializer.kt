@@ -98,7 +98,8 @@ class DatabaseInitializer(
                 )
             })
 
-            // Seed starter schedule only on fresh install so user-deleted schedules never resurrect on restart/update
+            // Seed starter schedule templates with autoBlockApps = false on fresh install so pre-seeded hours
+            // NEVER unexpectedly lock apps before the user explicitly sets their own study schedule in Atur Jam Belajar.
             if (!settings.initialSeedDone && !hasExistingSchedules) {
                 db.scheduleDao().insertAllIgnore(seed.schedules.map { sc ->
                     StudyScheduleBlockEntity(
@@ -109,7 +110,7 @@ class DatabaseInitializer(
                         category = sc.category,
                         linkedId = sc.linkedId,
                         title = sc.title,
-                        autoBlockApps = sc.autoBlockApps,
+                        autoBlockApps = false,
                         reminderMinutesBefore = sc.reminderMinutesBefore,
                         isEnabled = true
                     )

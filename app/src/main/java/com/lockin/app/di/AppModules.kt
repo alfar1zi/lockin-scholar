@@ -7,6 +7,7 @@ import com.lockin.app.data.preferences.LockInPreferences
 import com.lockin.app.service.AppUpdateManager
 import com.lockin.app.service.CloudAccountBackupManager
 import com.lockin.app.service.EnglishSpeechTranscriber
+import com.lockin.app.service.GeminiAiCoach
 import com.lockin.app.service.GitHubSyncManager
 import com.lockin.app.service.OralAudioRecorder
 import com.lockin.app.service.PdfAndDocumentManager
@@ -52,6 +53,7 @@ val appModule = module {
     single { ScholarshipFeedUpdater(get(), get()) }
     single { CloudAccountBackupManager(androidContext(), get(), get(), get()) }
     single { AppUpdateManager(androidContext(), get(), get(), get(), get(), get()) }
+    single { GeminiAiCoach(get(), get()) }
 
-    viewModel { MainViewModel(androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { MainViewModel(androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }

@@ -42,7 +42,7 @@ class BlockingOverlayManager(private val context: Context) {
         onTemporaryUnlock: (String) -> Unit
     ) {
         if (!Settings.canDrawOverlays(context)) return
-        if (overlayView != null) return
+        if (overlayView != null) dismiss()
 
         val density = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()

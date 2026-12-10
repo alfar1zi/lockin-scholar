@@ -82,6 +82,8 @@ object AnswerEvaluator {
                     }
                     if (hintsUsed >= 2) {
                         add("Ketergantungan Hint: masih membuka $hintsUsed Hint sebelum ketemu hasil akhir.")
+                    } else if (hintsUsed == 1) {
+                        add("Masih membuka 1 Hint konsep; uji 1 soal serupa tanpa Hint agar rumus menempel penuh.")
                     }
                     if (durationSeconds > 55) {
                         add("Tempo masih lambat (${durationSeconds}d vs target ujian <=45d).")
@@ -119,10 +121,18 @@ object AnswerEvaluator {
                 return AnswerEvaluation(true, parsed, tag, note, quad, ineffs, targetNext)
             }
 
-            // Classify exact mathematical mistake signature
+            // Classify exact mathematical mistake signature (check problem-specific trapDiagnostics FIRST!)
+            val matchedTrap = problem.trapDiagnostics.firstOrNull { (trapVal, _) ->
+                val trapTol = maxOf(0.02, abs(trapVal) * 0.015)
+                abs(parsed - trapVal) <= trapTol
+            }
             val rawErrTag: String
             val diag: String
             when {
+                matchedTrap != null -> {
+                    rawErrTag = "JEBAKAN_KONSEP"
+                    diag = matchedTrap.second
+                }
                 abs(expected) > 0.01 && abs(parsed + expected) <= tol -> {
                     rawErrTag = "SALAH_TANDA"
                     diag = "Nilai magnitudo tepat tetapi tanda terbalik (terbaca $parsed, seharusnya $expected). Periksa minus pada pemindahan ruas."
@@ -222,6 +232,10 @@ object AnswerEvaluator {
         if (isContrapositive) {
             // Symbolic form: ~q -> ~p (already canonicalized from !Q -> !P, ¬Q → ¬P, not q implies not p)
             if (Regex("(^|\\s)~q\\s*->\\s*~p(\\s|$)").containsMatchIn(canonical)) return true
+            // Reject conjunctions ("error tidak menuju nol DAN sistem tidak stabil") which are NOT implications
+            val usesConjunctionOnly = Regex("\\b(dan|and)\\b").containsMatchIn(canonical) &&
+                !canonical.contains("->") && !canonical.contains("jika") && !canonical.contains("if")
+            if (usesConjunctionOnly) return false
             // Prose form: "jika error tidak menuju nol maka sistem tidak stabil" or "jika error != 0 maka tidak stabil"
             val hasNegatedError = canonical.contains("error") &&
                 (canonical.contains("tidak menuju nol") || canonical.contains("~ menuju nol") || canonical.contains("!= 0") || canonical.contains("~= 0") || canonical.contains("tidak nol"))
@@ -236,8 +250,8 @@ object AnswerEvaluator {
 
         val isQuantifierNegation = acceptedCanonical.any { it.contains("<= 0") || it.contains("<=0") }
         if (isQuantifierNegation) {
-            val hasExistential = Regex("(^|\\s)(ada|terdapat|beberapa|exists|exist|there exists|some|\u2203)\\b.*?\\bx\\b").containsMatchIn(canonical) ||
-                canonical.contains("exists x") || canonical.contains("ada x") || canonical.contains("terdapat x")
+            val hasExistential = Regex("(^|\\s)(ada|terdapat|beberapa|untuk suatu|suatu|tidak semua|exists|exist|there exists|some|\u2203)\\b.*?\\bx\\b").containsMatchIn(canonical) ||
+                canonical.contains("exists x") || canonical.contains("ada x") || canonical.contains("terdapat x") || canonical.contains("untuk suatu x")
             val hasNegatedPredicate = canonical.contains("<= 0") ||
                 canonical.contains("<=0") ||
                 canonical.contains("kurang dari atau sama dengan 0") ||
@@ -250,10 +264,10 @@ object AnswerEvaluator {
             return hasExistential && hasNegatedPredicate && !assertsUnnegatedPositive
         }
 
-        // De Morgan's law semantic check: ~(P and Q) <=> ~P or ~Q
+        // De Morgan's law semantic check: ~(P and Q) <=> ~P or ~Q (accepts 'v', 'atau', 'or', '||', '∨')
         val isDeMorgan = acceptedCanonical.any { it.contains("~p or ~q") || it.contains("~p atau ~q") }
         if (isDeMorgan) {
-            val hasOr = Regex("\\b(atau|or)\\b|\\|\\||\\u2228").containsMatchIn(canonical)
+            val hasOr = Regex("\\b(atau|or|v)\\b|\\|\\||\\u2228").containsMatchIn(canonical)
             val hasAndOnly = Regex("\\b(dan|and)\\b|&&|\\u2227").containsMatchIn(canonical) && !hasOr
             if (hasAndOnly) return false
             val symbolicMatch = hasOr && canonical.contains("~p") && canonical.contains("~q")
@@ -263,12 +277,15 @@ object AnswerEvaluator {
             if (symbolicMatch || proseMatch) return true
         }
 
-        // Necessary vs Sufficient condition semantic check
+        // Necessary vs Sufficient condition semantic check (accepts "syarat cukup, bukan syarat perlu", rejects "tidak cukup")
         val isSufficient = acceptedCanonical.any { it == "cukup" || it == "sufficient" }
         if (isSufficient) {
+            val negatesSufficient = Regex("\\b(tidak|bukan|not)\\s+(syarat\\s+)?(cukup|sufficient)\\b").containsMatchIn(canonical)
+            if (negatesSufficient) return false
             val saysSufficient = Regex("\\b(cukup|sufficient)\\b").containsMatchIn(canonical)
-            val saysNecessary = Regex("\\b(perlu|necessary)\\b").containsMatchIn(canonical)
-            if (saysSufficient && !saysNecessary) return true
+            val explicitlyNegatesNecessary = Regex("\\b(bukan|tidak|not)\\s+(syarat\\s+)?(perlu|necessary)\\b").containsMatchIn(canonical)
+            val saysNecessaryPositively = Regex("\\b(perlu|necessary)\\b").containsMatchIn(canonical) && !explicitlyNegatesNecessary
+            if (saysSufficient && !saysNecessaryPositively) return true
         }
 
         // General non-logic text fallback: require exact normalized match or whole-clause containment when >= 12 chars
@@ -308,6 +325,8 @@ object AnswerEvaluator {
      */
     fun parseMathNumber(input: String): Double? {
         var s = input.trim()
+            // Strip comma thousands separators like "1,000" or "12,500" before converting decimal commas ("1,5" -> "1.5")
+            .replace(Regex("(?<=\\d),(?=\\d{3}(?:\\D|$))"), "")
             .replace(",", ".")
             .replace("\u2212", "-")
             .replace("\u2013", "-")
@@ -320,8 +339,11 @@ object AnswerEvaluator {
         if (s.contains("=")) {
             s = s.substringAfterLast("=").trim()
         }
-        // Strip trailing physical unit tokens ONLY when preceded by a digit or whitespace (never strip 's' off words like "halves"!)
-        s = s.replace(Regex("(?i)(?<=\\d|\\s)(joule|j|m/s\\^?2?|cm|mm|m|deg|rad|kg|s|\u00B0)\\s*$"), "").trim()
+        // Strip trailing physical unit tokens ONLY when preceded by a digit, ')', or whitespace
+        s = s.replace(
+            Regex("(?i)(?<=\\d|\\)|\\s)(m/s\\^?2|m/s|km/jam|km/h|m\\^2|m2|ohm|\u03A9|joule|newton|watt|volt|ampere|derajat|deg|rad|hz|kg|cm|mm|m|j|n|w|v|a|s|\u00B0|%)\\s*$"),
+            ""
+        ).trim()
         if (s.isBlank()) return null
 
         // 0. Normalize spoken English math phrases ("minus three halves", "square root of 2", "sine of 30")
@@ -520,11 +542,16 @@ object AnswerEvaluator {
                 pos += 3
                 if (peek() != '(') return null
                 pos++
+                val argStart = pos
                 val inner = parseExpr() ?: return null
+                val argRaw = str.substring(argStart, pos)
                 if (peek() != ')') return null
                 pos++
-                // Common school/exam inputs like sin(30), cos(60) in degrees vs radians (> 2*PI or exact multiples of 15 deg)
-                val rad = if (abs(inner) > 2.0 * PI || (abs(inner) >= 15.0 && abs(inner % 15.0) < 1e-6)) Math.toRadians(inner) else inner
+                // If expression explicitly uses pi, keep radians (e.g., sin(3*pi)); otherwise treat common degree angles as degrees
+                val usesPi = argRaw.contains("pi")
+                val rad = if (!usesPi && (abs(inner) > 2.0 * PI || (abs(inner) >= 15.0 && abs(inner % 15.0) < 1e-6))) {
+                    Math.toRadians(inner)
+                } else inner
                 return when (fn) {
                     "sin" -> kotlin.math.sin(rad)
                     "cos" -> kotlin.math.cos(rad)

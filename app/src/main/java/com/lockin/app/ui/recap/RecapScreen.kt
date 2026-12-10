@@ -83,10 +83,14 @@ fun RecapScreen(
     var showBktWeaknessSheet by remember { mutableStateOf(false) }
     var showBackupSheet by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
+    var showAiCoachSheet by remember { mutableStateOf(false) }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showEmailLinkDialog by remember { mutableStateOf(false) }
     var manualEmail by remember(state.settings.googleEmail) { mutableStateOf(state.settings.googleEmail) }
+    var apiKeyDraft by remember(state.settings.geminiApiKey) { mutableStateOf(state.settings.geminiApiKey) }
     val periodDays = if (periodIdx == 0) 7 else 30
     val updateState by vm.appUpdateState.collectAsState()
+    val aiCoachState by vm.aiCoachState.collectAsState()
 
     val accountPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -302,6 +306,19 @@ fun RecapScreen(
                     )
                     IosGroupDivider(startIndent = 62.dp)
                     IosDisclosureRow(
+                        title = "AI Coach (Gemini 2.5 Flash)",
+                        subtitle = if (state.settings.geminiApiKey.isNotBlank()) {
+                            "Bedah Vision Canvas & Writing aktif"
+                        } else {
+                            "Opsional: kunci gratis Google AI Studio"
+                        },
+                        value = if (state.settings.geminiApiKey.isNotBlank()) "Aktif" else "Offline",
+                        valueColor = if (state.settings.geminiApiKey.isNotBlank()) LockInColors.Good else LockInColors.Muted,
+                        leadingIconRes = R.drawable.ic_sparkles,
+                        onClick = { showAiCoachSheet = true }
+                    )
+                    IosGroupDivider(startIndent = 62.dp)
+                    IosDisclosureRow(
                         title = "Versi & Auto-Update",
                         subtitle = BuildConfig.GITHUB_UPDATE_REPO,
                         value = availUpdate?.tagName ?: "v${BuildConfig.VERSION_NAME}",
@@ -336,17 +353,34 @@ fun RecapScreen(
                 Text(plan.headlineGuidance, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
 
                 plan.skillStates.take(8).forEach { sk ->
+                    val isLocked = !sk.prerequisitesMet
+                    val isUnmeasured = !sk.hasRealPractice && sk.attemptsCount == 0
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(sk.title, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                text = if (sk.attemptsCount == 0) "Belum diukur" else "${sk.effectiveMasteryPercent}%",
+                                text = sk.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isLocked) LockInColors.Subtle else LockInColors.Ink,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = when {
+                                    isLocked -> "Terkunci"
+                                    isUnmeasured -> "Belum diukur"
+                                    else -> "${sk.effectiveMasteryPercent}%"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (sk.status == "PERLU PONDASI") LockInColors.Urgent else LockInColors.Muted
+                                color = when {
+                                    isLocked -> LockInColors.Subtle
+                                    sk.status == "PERLU PONDASI" -> LockInColors.Urgent
+                                    else -> LockInColors.Muted
+                                }
                             )
                         }
                         CalmProgressBar(
-                            progress = if (sk.attemptsCount == 0) 0f else sk.effectiveMasteryPercent / 100f,
+                            progress = if (isLocked || isUnmeasured) 0f else sk.effectiveMasteryPercent / 100f,
                             color = if (sk.needsSpacedReview) LockInColors.ShortBreak else LockInColors.Accent
                         )
                     }
@@ -409,6 +443,17 @@ fun RecapScreen(
                     Text(
                         text = if (state.settings.diagnosticCompleted) "Ulang Pemetaan Awal" else "Mulai Pemetaan Awal (6 mnt)",
                         color = LockInColors.Ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                LiquidGlassButton(
+                    onClick = { showResetConfirmDialog = true },
+                    tint = LockInColors.Urgent,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Reset Progress & Mulai Ulang (0%)",
+                        color = LockInColors.Urgent,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -546,6 +591,102 @@ fun RecapScreen(
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    // SHEET 4: Optional Hybrid AI Coach (Gemini 2.5 Flash BYOK)
+    if (showAiCoachSheet) {
+        val hasKey = state.settings.geminiApiKey.isNotBlank()
+        CalmBottomSheet(
+            onDismissRequest = { showAiCoachSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("AI Coach Hybrid", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                    StatusPill(
+                        text = if (hasKey) "Gemini Aktif" else "Tier-1 Offline",
+                        fg = if (hasKey) LockInColors.Good else LockInColors.Muted,
+                        bg = if (hasKey) LockInColors.GoodBg else LockInColors.SurfaceAlt
+                    )
+                }
+                Text(
+                    text = "Mesin Tier-1 (BKT/FSRS, parser matematika, deteksi jebakan, DSP audio, Writing NLP) berjalan 100% offline. Tambahkan API Key gratis Google AI Studio (aistudio.google.com/apikey) untuk membuka Tier-2 Gemini 2.5 Flash: baca coretan Canvas Vision baris demi baris, bedah kalimat Writing + rewrite Band 7.5+, dan tutor Sokratik.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LockInColors.Muted
+                )
+                OutlinedTextField(
+                    value = apiKeyDraft,
+                    onValueChange = { apiKeyDraft = it },
+                    label = { Text("Gemini API Key (disimpan lokal di HP)") },
+                    placeholder = { Text("AIza...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (aiCoachState.activeContext == "TEST") {
+                    when {
+                        aiCoachState.isLoading -> Text("Menguji koneksi ke Gemini 2.5 Flash...", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi)
+                        !aiCoachState.responseText.isNullOrBlank() -> Text(aiCoachState.responseText!!, style = MaterialTheme.typography.bodySmall, color = LockInColors.Good)
+                        !aiCoachState.errorMessage.isNullOrBlank() -> Text(aiCoachState.errorMessage!!, style = MaterialTheme.typography.bodySmall, color = LockInColors.Urgent)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassPrimaryButton(
+                        onClick = { vm.setGeminiApiKey(apiKeyDraft, testAfterSave = true) },
+                        enabled = !aiCoachState.isLoading && apiKeyDraft.trim().isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (aiCoachState.isLoading) "Menguji..." else "Simpan & Tes", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (hasKey) {
+                        LiquidGlassButton(
+                            onClick = {
+                                apiKeyDraft = ""
+                                vm.setGeminiApiKey("")
+                            },
+                            modifier = Modifier.weight(0.42f)
+                        ) {
+                            Text("Hapus", color = LockInColors.Urgent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Text(
+                    text = "Kunci API tidak pernah masuk ke berkas cadangan JSON maupun repositori.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LockInColors.Subtle
+                )
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            title = { Text("Reset Progress Belajar?") },
+            text = {
+                Text("Seluruh riwayat soal, rekaman Speaking, dan nilai pemetaan BKT akan direset ke 0% agar kamu bisa mulai ulang dari awal. Data Beasiswa, Dokumen, Portofolio, dan App Blocker tetap aman.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetConfirmDialog = false
+                        showBktWeaknessSheet = false
+                        vm.resetAllLearningProgress {
+                            vm.openDiagnostic()
+                        }
+                    }
+                ) { Text("Reset & Mulai Ulang", color = LockInColors.Urgent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirmDialog = false }) { Text("Batal") }
+            }
+        )
     }
 
     if (showEmailLinkDialog) {

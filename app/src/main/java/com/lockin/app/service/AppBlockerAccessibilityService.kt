@@ -69,9 +69,19 @@ class AppBlockerAccessibilityService : AccessibilityService(), KoinComponent {
                 val shieldJustEnabled = (!latestSettings.focusShieldManualOn && s.focusShieldManualOn) ||
                     (!latestSettings.activeFocusBlockApps && s.activeFocusBlockApps) ||
                     (!latestSettings.blockDuringSchedule && s.blockDuringSchedule)
+                val shieldTurnedOff = (latestSettings.focusShieldManualOn && !s.focusShieldManualOn) ||
+                    (latestSettings.activeFocusBlockApps && !s.activeFocusBlockApps) ||
+                    (latestSettings.blockDuringSchedule && !s.blockDuringSchedule)
                 latestSettings = s
                 if (shieldJustEnabled) {
                     evaluateVisibleWindows(eventPkg = null)
+                } else if (shieldTurnedOff && overlayManager.isShowing()) {
+                    val nowWib = ZonedDateTime.now(WibTimeConverter.WIB_ZONE)
+                    val stillInSchedule = s.blockDuringSchedule &&
+                        AppBlockerRuleEvaluator.findActiveStudyBlock(activeSchedules, nowWib) != null
+                    if (!s.focusShieldManualOn && !s.activeFocusBlockApps && !stillInSchedule) {
+                        overlayManager.dismiss()
+                    }
                 }
             }
         }
@@ -233,7 +243,8 @@ class AppBlockerAccessibilityService : AccessibilityService(), KoinComponent {
                     }
                 }
             )
-        } else {
+        } else if (nowEpoch - lastOverlayShowEpoch > 800L) {
+            lastOverlayShowEpoch = nowEpoch
             val returnIntent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }

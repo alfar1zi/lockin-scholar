@@ -59,7 +59,8 @@ data class SkillMasteryState(
     val missingPrerequisiteId: String? = null,
     val needsConceptIntro: Boolean = false,
     val confidenceGapDetected: Boolean = false,
-    val hasHiddenMisconception: Boolean = false
+    val hasHiddenMisconception: Boolean = false,
+    val hasRealPractice: Boolean = false
 )
 
 data class AdaptiveLearningPlan(
@@ -154,6 +155,7 @@ object AdaptiveLearningEngine {
         val rawBktMap = mutableMapOf<String, Double>()
         val rawRetMap = mutableMapOf<String, Double>()
         val rawCountMap = mutableMapOf<String, Int>()
+        val realCountMap = mutableMapOf<String, Int>()
         val reviewDueMap = mutableMapOf<String, Boolean>()
         val levelSummaryMap = mutableMapOf<String, LevelTraceSummary>()
 
@@ -164,6 +166,7 @@ object AdaptiveLearningEngine {
                     rawBktMap[node.id] = pL
                     rawRetMap[node.id] = ret
                     rawCountMap[node.id] = oralMathRecs.size
+                    realCountMap[node.id] = oralMathRecs.count { it.filePath.isNotBlank() || !it.id.startsWith("diag_") }
                     reviewDueMap[node.id] = due
                     levelSummaryMap[node.id] = traceOralLevelProgress(oralMathRecs, (pL * 100.0).roundToInt(), node.stage == "PROVEN")
                 }
@@ -172,6 +175,7 @@ object AdaptiveLearningEngine {
                     rawBktMap[node.id] = pL
                     rawRetMap[node.id] = ret
                     rawCountMap[node.id] = interviewAndIeltsRecs.size
+                    realCountMap[node.id] = interviewAndIeltsRecs.count { it.filePath.isNotBlank() || !it.id.startsWith("diag_") }
                     reviewDueMap[node.id] = due
                     levelSummaryMap[node.id] = traceOralLevelProgress(interviewAndIeltsRecs, (pL * 100.0).roundToInt(), node.stage == "PROVEN")
                 }
@@ -181,6 +185,7 @@ object AdaptiveLearningEngine {
                     rawBktMap[node.id] = pL
                     rawRetMap[node.id] = ret
                     rawCountMap[node.id] = atts.size
+                    realCountMap[node.id] = atts.count { it.difficulty != "DIAGNOSTIC" }
                     reviewDueMap[node.id] = due
                     levelSummaryMap[node.id] = traceWritingLevelProgress(atts, (pL * 100.0).roundToInt(), node.stage == "PROVEN")
                 }
@@ -190,6 +195,7 @@ object AdaptiveLearningEngine {
                     rawBktMap[node.id] = pL
                     rawRetMap[node.id] = ret
                     rawCountMap[node.id] = atts.size
+                    realCountMap[node.id] = atts.count { it.difficulty != "DIAGNOSTIC" }
                     reviewDueMap[node.id] = due
                     levelSummaryMap[node.id] = traceStemLevelProgress(atts, (pL * 100.0).roundToInt(), node.stage == "PROVEN")
                 }
@@ -203,6 +209,7 @@ object AdaptiveLearningEngine {
             val pL = rawBktMap[node.id] ?: 0.20
             val ret = rawRetMap[node.id] ?: 1.0
             val count = rawCountMap[node.id] ?: 0
+            val realCount = realCountMap[node.id] ?: 0
             val due = reviewDueMap[node.id] ?: false
             val lvl = levelSummaryMap[node.id] ?: LevelTraceSummary(1, 1, 0, 3, false, false, "")
             val effective = (pL * (0.45 + 0.55 * ret)).coerceIn(0.05, 0.99)
@@ -212,20 +219,21 @@ object AdaptiveLearningEngine {
                 val pSummary = levelSummaryMap[pid]
                 val pBkt = rawBktMap[pid] ?: 0.20
                 if (node.id == "phys_mext_core") {
-                    // Physics unlocks as soon as Algebra Lv 1 (Fondasi) is cleared or strong prior >= 50%
                     val clearedLv1 = (pSummary?.unlockedLevel ?: 1) >= 2
                     !clearedLv1 && pBkt < 0.50
                 } else {
-                    // Strict sequential Math block gating: previous block must clear Lv 1 + Lv 2 (blockCleared = true)
                     !(pSummary?.blockCleared ?: false)
                 }
             }
             val prereqsMet = blockingPrereqId == null
             val missingPrereqTitle = blockingPrereqId?.let { titleById[it] ?: it }
 
-            val bktPct = (pL * 100.0).roundToInt().coerceIn(5, 99)
+            // Never display misleading non-zero mastery percentages on a locked block with zero real practice
+            // (e.g., Blok 4 Calculus right after Diagnostic Placement).
+            val hideLockedDiagPct = !prereqsMet && realCount == 0
+            val bktPct = if (hideLockedDiagPct) 0 else (pL * 100.0).roundToInt().coerceIn(5, 99)
             val retPct = (ret * 100.0).roundToInt().coerceIn(25, 100)
-            val effPct = (effective * 100.0).roundToInt().coerceIn(5, 99)
+            val effPct = if (hideLockedDiagPct) 0 else (effective * 100.0).roundToInt().coerceIn(5, 99)
 
             val status = when {
                 due -> "PERLU REVIEW"
@@ -299,7 +307,8 @@ object AdaptiveLearningEngine {
                 missingPrerequisiteId = blockingPrereqId,
                 needsConceptIntro = needsConceptIntro,
                 confidenceGapDetected = confidenceGap,
-                hasHiddenMisconception = hiddenMiscon
+                hasHiddenMisconception = hiddenMiscon,
+                hasRealPractice = realCount > 0
             )
         }
 
@@ -326,9 +335,11 @@ object AdaptiveLearningEngine {
 
         fun pillarAvg(predicate: (SkillMasteryState) -> Boolean): Int {
             val allInPillar = states.filter(predicate)
-            val measured = allInPillar.filter { it.attemptsCount > 0 }
+            val measured = allInPillar.filter { it.attemptsCount > 0 && it.effectiveMasteryPercent > 0 }
             if (measured.isEmpty()) return 0
-            val sum = allInPillar.sumOf { if (it.attemptsCount > 0) it.effectiveMasteryPercent else 12 }
+            val sum = allInPillar.sumOf {
+                if (it.attemptsCount > 0 && it.effectiveMasteryPercent > 0) it.effectiveMasteryPercent else 0
+            }
             return (sum.toDouble() / allInPillar.size).roundToInt()
         }
 
@@ -568,7 +579,6 @@ object AdaptiveLearningEngine {
             val isUnsureCorrect = att.errorTag == "RAGU_TAPI_BENAR" || att.errorTag == "BENAR_PAKAI_HINT"
             val isHiddenMiscon = !att.isCorrect && att.recognizedWorkflowNote.contains("QUAD:YAKIN_TAPI_SALAH")
             val isWriting = att.nodeId == "eng_writing_academic" || att.nodeId == "eng_academic_writing"
-            if (!isDiagnostic) hasNonDiagnosticAttempt = true
 
             if (isZeroExposure && !hasNonDiagnosticAttempt) {
                 pL = minOf(pL, 0.12)
@@ -580,6 +590,7 @@ object AdaptiveLearningEngine {
                 prevEpoch = att.createdAtEpoch
                 continue
             }
+            if (!isDiagnostic) hasNonDiagnosticAttempt = true
 
             val pGuess = when {
                 isDiagnostic -> 0.25

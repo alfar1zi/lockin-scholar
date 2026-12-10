@@ -906,4 +906,164 @@ class DetectionAccuracyTest {
         assertTrue("WeaknessReport must surface cross-check microInsights", report.microInsights.size >= 3)
         assertEquals("WeaknessReport must include 3 concrete targetScoreRoadmaps", 3, report.targetScoreRoadmaps.size)
     }
+
+    @Test
+    fun writtenHintsNeverMixOralEnglishAndStayThreeTiersAcrossAllTopicsAndLevels() {
+        val topics = listOf(
+            "math_b1_algebra", "math_b2_functions", "math_b3_trig", "math_b4_calculus",
+            "math_b5_sequences", "math_b6_combinatorics", "math_b7_matrices_vectors",
+            "math_b8_logic", "phys_mext_core"
+        )
+        for (nodeId in topics) {
+            for (lvl in 1..4) {
+                val p = PracticeAndPromptGenerator.generateMathOrPhysicsProblem(nodeId, seed = (nodeId.hashCode() + lvl).toLong(), forcedLevel = lvl)
+                assertEquals("Must produce 3 progressive hints for $nodeId Lv $lvl", 3, p.hints.size)
+                assertFalse(
+                    "Written hints must NEVER leak Oral English ('Versi Inggris') for $nodeId Lv $lvl",
+                    p.hints.any { it.contains("Versi Inggris", ignoreCase = true) }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun lockedBlok4RemainsZeroPercentAfterDiagnosticPlacementUntilUnlocked() {
+        val now = 2_000_000_000_000L
+        val diag = DiagnosticAssessmentEngine.evaluateDiagnostic(
+            stemAnswers = mapOf(
+                "diag_alg" to "",      // Blok 1 still at 0/unmastered
+                "diag_calc" to "12",   // User guessed/answered Calculus probe right in diagnostic!
+                "diag_phys" to "",
+                "diag_logic" to ""
+            ),
+            writingDraft = "",
+            speakingLevelIndex = 0,
+            nowEpoch = now,
+            stemConfidences = mapOf(
+                "diag_alg" to LearnerConfidence.NO_CLUE,
+                "diag_calc" to LearnerConfidence.CONFIDENT,
+                "diag_phys" to LearnerConfidence.NO_CLUE,
+                "diag_logic" to LearnerConfidence.NO_CLUE
+            )
+        )
+        val nodes = listOf(
+            MasteryNodeEntity("math_b1_algebra", "MATH", "SCHOLARSHIP", 1, "Blok 1: Aljabar", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("math_b2_functions", "MATH", "SCHOLARSHIP", 2, "Blok 2: Fungsi", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("math_b3_trig", "MATH", "SCHOLARSHIP", 3, "Blok 3: Trig", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("math_b4_calculus", "MATH", "SCHOLARSHIP", 4, "Blok 4: Limit, Turunan & Integral", "", 20, 0, 120, 0, "UNSTARTED", "", "[]")
+        )
+        val plan = AdaptiveLearningEngine.computePlan(now, nodes, diag.practiceSeeds, listOf(diag.oralSeed))
+        val blok4 = plan.skillStates.first { it.nodeId == "math_b4_calculus" }
+        assertFalse("Blok 4 must remain locked when Blok 1-3 are not mastered", blok4.prerequisitesMet)
+        assertEquals("Locked Blok 4 with no real practice must report 0% effective mastery", 0, blok4.effectiveMasteryPercent)
+        assertEquals("Locked Blok 4 with no real practice must report 0% BKT", 0, blok4.bktMasteryPercent)
+        assertEquals("TERKUNCI", blok4.status)
+    }
+
+    @Test
+    fun evaluatorHandlesUnitsThousandsTrapDiagnosticsAndLogicEdgeCases() {
+        assertEquals(1000.0, AnswerEvaluator.parseMathNumber("1,000")!!, 1e-6)
+        assertEquals(25.0, AnswerEvaluator.parseMathNumber("25 m^2")!!, 1e-6)
+        assertEquals(6.0, AnswerEvaluator.parseMathNumber("6 Ohm")!!, 1e-6)
+        assertEquals(12.0, AnswerEvaluator.parseMathNumber("12 Watt")!!, 1e-6)
+        assertEquals(0.0, AnswerEvaluator.parseMathNumber("sin(3*pi)")!!, 1e-5)
+
+        val trapProb = PracticeProblem(
+            id = "trap_test",
+            nodeId = "phys_mext_core",
+            topicLabel = "Resistor Paralel",
+            question = "6 Ohm || 3 Ohm",
+            expectedNumericAnswer = 2.0,
+            solutionSteps = listOf("(6*3)/(6+3) = 2"),
+            oralEnglishHint = "",
+            trapDiagnostics = listOf(9.0 to "Jebakan rangkaian seri! Pakai rumus paralel.")
+        )
+        val trapEval = AnswerEvaluator.evaluate(trapProb, "9 Ohm", 20)
+        assertFalse(trapEval.isCorrect)
+        assertEquals("JEBAKAN_KONSEP", trapEval.errorTag)
+        assertTrue(trapEval.diagnosticFeedback.contains("seri", ignoreCase = true))
+
+        val deMorgan = PracticeAndPromptGenerator.generateMathOrPhysicsProblem("math_b8_logic", seed = 7L, forcedLevel = 3)
+        assertTrue("De Morgan with 'v' must pass", AnswerEvaluator.evaluate(deMorgan, "~p v ~q", 20).isCorrect)
+
+        val suff = PracticeAndPromptGenerator.generateMathOrPhysicsProblem("math_b8_logic", seed = 7L, forcedLevel = 4)
+        assertTrue("Explicit contrast 'syarat cukup, bukan syarat perlu' must pass", AnswerEvaluator.evaluate(suff, "syarat cukup, bukan syarat perlu", 20).isCorrect)
+        assertFalse("'tidak cukup' must be rejected", AnswerEvaluator.evaluate(suff, "tidak cukup", 20).isCorrect)
+    }
+
+    @Test
+    fun scratchpadLocalStepVerifierCatchesArithmeticMismatchAndSignFlip() {
+        val badEq = ScratchpadAnalyzer.auditDerivationLines(
+            lines = listOf("2*3 + 4 = 12", "x = 12"),
+            expectedAnswer = "10"
+        )
+        assertTrue("Must catch 2*3 + 4 != 12 mismatch", badEq.issues.any { it.contains("tidak sama", ignoreCase = true) })
+
+        val signFlip = ScratchpadAnalyzer.auditDerivationLines(
+            lines = listOf("x = -5"),
+            expectedAnswer = "5"
+        )
+        assertTrue("Must flag sign flip on final line", signFlip.issues.any { it.contains("minus terbalik", ignoreCase = true) })
+
+        val clean = ScratchpadAnalyzer.auditDerivationLines(
+            lines = listOf("2*3 + 4 = 10", "x = 10"),
+            expectedAnswer = "10"
+        )
+        assertTrue("Clean derivation should have 0 issues", clean.issues.isEmpty())
+        assertTrue("Clean derivation should verify >=1 numeric equation", clean.verifiedEquations >= 1)
+    }
+
+    @Test
+    fun writingEvaluatorFixesSingleParaResearchTask1AcronymsAndDoubleConjunction() {
+        val singleParaPrompt = AcademicWritingEvaluator.promptBank.first { it.id == "wr_research_2" }
+        val oneParaEssay = "My motivation to study Perception and Autonomy Engineering stems from building an RGB camera and an LED status sensor for a mobile robot. Although low-cost hardware tends to drift, integrating mathematical control models significantly improves stability. Consequently, this curriculum aligns with my research goal to design reliable autonomous systems."
+        val res1 = AcademicWritingEvaluator.evaluate(singleParaPrompt, oneParaEssay, isZeroStart = false)
+        assertFalse("'an RGB' and 'an LED' must NOT be flagged as grammar errors", res1.grammarErrorFlags.any { it.contains("rgb", true) || it.contains("led", true) })
+        assertEquals("Single-paragraph research prompt must NOT penalize 1 paragraph", "KUAT", res1.subSkills.first { it.code == "WR_PARAGRAPH_STRUCTURE" }.status)
+
+        val task1Prompt = AcademicWritingEvaluator.promptsForTrack("IELTS_TASK1").first()
+        val task1Text = "The dataset compares localization error over 60 seconds. Overall, standalone IMU error rose sharply from 0.2m at 10s to 8.4m at 60s, whereas IMU plus camera Kalman fusion stayed stable between 0.15m and 0.42m."
+        val t1Eval = AcademicWritingEvaluator.evaluate(task1Prompt, task1Text, isZeroStart = true)
+        assertEquals("Task 1 factual report with metrics must pass criterion #7 without speculative hedging", "KUAT", t1Eval.subSkills.first { it.code == "WR_NO_HEDGING" }.status)
+
+        val doubleConjPrompt = AcademicWritingEvaluator.promptsForTrack("IELTS_TASK2").first()
+        val dcEval = AcademicWritingEvaluator.evaluate(doubleConjPrompt, "Although robots are fast, but they are expensive. Because sensors drift, so we need fusion.", isZeroStart = true)
+        assertTrue("Must detect double conjunction 'Although... but'", dcEval.grammarErrorFlags.any { it.contains("Konjungsi ganda", ignoreCase = true) })
+
+        val tinyEval = AcademicWritingEvaluator.evaluate(doubleConjPrompt, "Robots are good.", isZeroStart = true)
+        assertTrue("3-word fragment must be capped <= Band 3.5, got ${tinyEval.estimatedBand}", tinyEval.estimatedBand <= 3.5)
+    }
+
+    @Test
+    fun speakingEvaluationDoesNotInflateScoreWhenAsrIsSkipped() {
+        val dsp = OralDspMetrics(
+            speechDetected = true,
+            activeSpeechSeconds = 20.0,
+            voicedRatio = 0.72f,
+            avgRmsDb = -20.0,
+            peakRmsDb = -8.0,
+            noiseFloorDb = -46.0,
+            pausesOver3Sec = 0,
+            pausesOver5Sec = 0,
+            longestPauseSec = 1.2,
+            startDelaySec = 1.5,
+            speechRateSps = 3.0f,
+            pitchVarianceHz = 24.0,
+            structureScore = 82,
+            fillerStretchCount = 0,
+            stumbleCount = 0,
+            signalQuality = "BAIK",
+            weaknessTags = "",
+            coachingAdvice = "",
+            suggestedRating = "SMOOTH"
+        )
+        val noAsr = SpeakingEvaluationEngine.evaluate(dsp = dsp, promptText = "Explain Kalman filter", transcript = "", durationSeconds = 25)
+        val withGoodAsr = SpeakingEvaluationEngine.evaluate(
+            dsp = dsp,
+            promptText = "Explain Kalman filter",
+            transcript = "Firstly, a Kalman filter estimates robot state accurately because it combines IMU predictions with camera measurements. Therefore, sensor drift is minimized.",
+            durationSeconds = 25
+        )
+        assertTrue("Strong ASR transcript (${withGoodAsr.overallScore}) must score >= audio-only (${noAsr.overallScore})", withGoodAsr.overallScore >= noAsr.overallScore)
+    }
 }

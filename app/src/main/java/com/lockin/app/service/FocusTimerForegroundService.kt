@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 data class FocusTimerUiState(
     val isRunning: Boolean = false,
@@ -66,6 +67,7 @@ class FocusTimerForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var tickJob: Job? = null
     private val stoppingGuard = AtomicBoolean(false)
+    private val activeSessionToken = AtomicLong(0L)
     @Volatile private var targetEndEpochMs: Long = 0L
     private var cachedLogoBitmap: android.graphics.Bitmap? = null
 
@@ -100,6 +102,7 @@ class FocusTimerForegroundService : Service() {
     }
 
     private fun startSession(title: String, category: String, linkedId: String, mode: String, totalSec: Int, blockApps: Boolean) {
+        val token = activeSessionToken.incrementAndGet()
         stoppingGuard.set(false)
         val now = System.currentTimeMillis()
         targetEndEpochMs = now + totalSec * 1000L
@@ -120,6 +123,7 @@ class FocusTimerForegroundService : Service() {
             )
         }
         scope.launch {
+            if (activeSessionToken.get() != token) return@launch
             prefs.setActiveTimerState(
                 running = true,
                 title = title,
@@ -145,6 +149,17 @@ class FocusTimerForegroundService : Service() {
         tickJob?.cancel()
         val rem = ((targetEndEpochMs - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceIn(0, cur.totalSeconds)
         FocusTimerStateHolder.update { it.copy(isPaused = true, remainingSeconds = rem) }
+        scope.launch {
+            prefs.setActiveTimerState(
+                running = true,
+                title = cur.title,
+                category = cur.category,
+                linkedId = cur.linkedId,
+                mode = cur.mode,
+                endsAtEpoch = 0L,
+                blockApps = cur.blockApps
+            )
+        }
         updateNotification()
     }
 
@@ -192,6 +207,7 @@ class FocusTimerForegroundService : Service() {
 
     private fun stopAndPersist(completed: Boolean) {
         if (!stoppingGuard.compareAndSet(false, true)) return
+        val stopToken = activeSessionToken.get()
         tickJob?.cancel()
         val cur = FocusTimerStateHolder.state.value
         val elapsedSeconds = (cur.totalSeconds - cur.remainingSeconds).coerceAtLeast(0)
@@ -208,7 +224,9 @@ class FocusTimerForegroundService : Service() {
         }
         scope.launch {
             runCatching {
-                prefs.setActiveTimerState(running = false)
+                if (activeSessionToken.get() == stopToken) {
+                    prefs.setActiveTimerState(running = false, blockApps = false)
+                }
                 val isBreak = cur.mode == "SHORT_BREAK" || cur.mode == "LONG_BREAK"
                 if (!isBreak && elapsedSeconds >= 60) {
                     val loggedMins = (elapsedSeconds / 60).coerceAtLeast(1)
@@ -237,8 +255,10 @@ class FocusTimerForegroundService : Service() {
                     notifyCompleted(cur.title, elapsedSeconds / 60)
                 }
             }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (activeSessionToken.get() == stopToken) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
@@ -316,6 +336,12 @@ class FocusTimerForegroundService : Service() {
 
     override fun onDestroy() {
         tickJob?.cancel()
+        if (FocusTimerStateHolder.state.value.isRunning) {
+            FocusTimerStateHolder.update { FocusTimerUiState(isRunning = false) }
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { prefs.setActiveTimerState(running = false, blockApps = false) }
+            }
+        }
         scope.cancel()
         super.onDestroy()
     }
@@ -361,7 +387,7 @@ class FocusTimerForegroundService : Service() {
             val intent = Intent(context, FocusTimerForegroundService::class.java).apply {
                 this.action = action
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
     }
 }

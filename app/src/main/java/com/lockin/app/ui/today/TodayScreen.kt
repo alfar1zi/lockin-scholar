@@ -221,17 +221,18 @@ fun TodayScreen(
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val effectivePhaseMode = if (state.timer.isRunning) state.timer.mode else "DEEP_WORK"
                     OpalFocusOrb(
                         isActive = shieldActive,
                         progress = timerProgress,
-                        phaseMode = state.timer.mode,
+                        phaseMode = effectivePhaseMode,
                         centerLabel = if (state.timer.isRunning) {
                             String.format("%02d:%02d", state.timer.remainingSeconds / 60, state.timer.remainingSeconds % 60)
                         } else if (isDiagnosticHero) "6m"
                         else if (shieldActive) "Aktif" else "${state.nextAction?.suggestedMinutes ?: 45}m",
                         centerSub = when {
-                            state.timer.mode == "SHORT_BREAK" -> "Istirahat"
-                            state.timer.mode == "LONG_BREAK" -> "Istirahat Panjang"
+                            state.timer.isRunning && state.timer.mode == "SHORT_BREAK" -> "Istirahat"
+                            state.timer.isRunning && state.timer.mode == "LONG_BREAK" -> "Istirahat Panjang"
                             isDiagnosticHero -> "Langkah 1"
                             state.timer.isRunning && !state.timer.blockApps -> "Belajar Tambahan"
                             shieldActive -> "Jam Belajar Terkunci"
@@ -244,8 +245,11 @@ fun TodayScreen(
                                     vm.requestFocusNavigation(FocusNavigationRequest(subTab = 0))
                                     onNavigateToFocus()
                                 }
-                                isDiagnosticHero -> vm.openDiagnostic()
-                                else -> vm.toggleManualShield(!state.settings.focusShieldManualOn)
+                                isDiagnosticHero || !state.settings.diagnosticCompleted -> vm.openDiagnostic()
+                                else -> {
+                                    vm.requestFocusNavigation(FocusNavigationRequest(subTab = 0))
+                                    onNavigateToFocus()
+                                }
                             }
                         }
                     )
@@ -640,18 +644,28 @@ fun TodayScreen(
                 }
                 Text(plan.headlineGuidance, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
 
-                plan.skillStates.take(6).forEach { sk ->
+                plan.skillStates.take(8).forEach { sk ->
+                    val isLocked = !sk.prerequisitesMet
+                    val isUnmeasured = !sk.hasRealPractice && sk.attemptsCount == 0
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(sk.title, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink, fontWeight = FontWeight.Medium)
+                            Text(sk.title, style = MaterialTheme.typography.bodyMedium, color = if (isLocked) LockInColors.Subtle else LockInColors.Ink, fontWeight = FontWeight.Medium)
                             Text(
-                                text = if (sk.attemptsCount == 0) "Belum diukur" else "${sk.effectiveMasteryPercent}%",
+                                text = when {
+                                    isLocked -> "Terkunci"
+                                    isUnmeasured -> "Belum diukur"
+                                    else -> "${sk.effectiveMasteryPercent}%"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (sk.status == "PERLU PONDASI") LockInColors.Urgent else LockInColors.Muted
+                                color = when {
+                                    isLocked -> LockInColors.Subtle
+                                    sk.status == "PERLU PONDASI" -> LockInColors.Urgent
+                                    else -> LockInColors.Muted
+                                }
                             )
                         }
                         CalmProgressBar(
-                            progress = if (sk.attemptsCount == 0) 0f else sk.effectiveMasteryPercent / 100f,
+                            progress = if (isLocked || isUnmeasured) 0f else sk.effectiveMasteryPercent / 100f,
                             color = if (sk.needsSpacedReview) LockInColors.ShortBreak else LockInColors.Accent
                         )
                     }
@@ -750,7 +764,7 @@ fun TodayScreen(
         } else {
             state.schedules.filter { it.dayOfWeek == tomorrowDow }.ifEmpty { state.recommendedTomorrowSchedule }
         }
-        val initialForDow = remember(targetDow) {
+        val initialForDow = remember(targetDow, state.schedules) {
             DailySchedulePlanner.buildRecommendedDailyScheduleForDay(
                 dayOfWeek = targetDow,
                 existingForDay = rawBase.map { it.copy(isEnabled = true) },

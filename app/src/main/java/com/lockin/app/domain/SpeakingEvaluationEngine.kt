@@ -89,18 +89,26 @@ object SpeakingEvaluationEngine {
         }
 
         // Verify Oral Math final answer or key step alignment when transcript & expectedNumericAnswer are provided
+        // Require matched number to appear near a conclusion cue or in the final half of the transcript so echoing prompt numbers isn't falsely accepted
         val oralMathAnswerChecked = expectedNumericAnswer != null && txWordCount > 0
         val oralMathAnswerMatched = if (expectedNumericAnswer != null && txWordCount > 0) {
             val normalizedTx = AnswerEvaluator.spokenMathToSymbolic(cleanTx)
+            val tol = maxOf(0.05, kotlin.math.abs(expectedNumericAnswer) * 0.02)
             val parsedTail = AnswerEvaluator.parseMathNumber(cleanTx)
-            val tailMatches = parsedTail != null && kotlin.math.abs(parsedTail - expectedNumericAnswer) <= maxOf(0.05, kotlin.math.abs(expectedNumericAnswer) * 0.02)
-            val anyNumberMatches = Regex("-?\\d+(?:\\.\\d+)?(?:/\\d+)?").findAll(normalizedTx).any { m ->
+            val tailMatches = parsedTail != null && kotlin.math.abs(parsedTail - expectedNumericAnswer) <= tol
+            val tailHalf = normalizedTx.substring((normalizedTx.length / 2).coerceAtMost(normalizedTx.length))
+            val conclusionCue = Regex("(?i)\\b(is|equals|equal|gives|answer|result|therefore|thus|so|get|final|becomes|value)\\b").containsMatchIn(lowerTx)
+            val tailNumberMatches = Regex("-?\\d+(?:\\.\\d+)?(?:/\\d+)?").findAll(tailHalf).any { m ->
                 val v = AnswerEvaluator.parseMathNumber(m.value)
-                v != null && kotlin.math.abs(v - expectedNumericAnswer) <= maxOf(0.05, kotlin.math.abs(expectedNumericAnswer) * 0.02)
+                v != null && kotlin.math.abs(v - expectedNumericAnswer) <= tol
+            }
+            val anyCueNumberMatches = conclusionCue && Regex("-?\\d+(?:\\.\\d+)?(?:/\\d+)?").findAll(normalizedTx).any { m ->
+                val v = AnswerEvaluator.parseMathNumber(m.value)
+                v != null && kotlin.math.abs(v - expectedNumericAnswer) <= tol
             }
             val stepTokens = solutionSteps.flatMap { Regex("[a-zA-Z]{4,}").findAll(it.lowercase()).map { m -> m.value }.toList() }.distinct()
             val stepHit = stepTokens.any { tok -> Regex("\\b${Regex.escape(tok)}\\w*\\b").containsMatchIn(lowerTx) }
-            tailMatches || anyNumberMatches || (stepHit && matchedKeywords.isNotEmpty())
+            tailMatches || tailNumberMatches || anyCueNumberMatches || (stepHit && matchedKeywords.isNotEmpty() && txWordCount >= 12)
         } else true
 
         val snrDb = (dsp.peakRmsDb - dsp.noiseFloorDb).coerceAtLeast(0.0)
@@ -297,7 +305,9 @@ object SpeakingEvaluationEngine {
         }
 
         // Compute overall score (0-100) and realistic IELTS Speaking Band estimate (4.0..8.0)
-        val dimPoints = subSkills.map {
+        // Exclude unmeasured SPK_DISCOURSE when txWordCount == 0 so enabling ASR never scores worse than skipping ASR!
+        val scoredSkills = if (txWordCount == 0) subSkills.filter { it.code != "SPK_DISCOURSE" } else subSkills
+        val dimPoints = scoredSkills.map {
             when (it.status) {
                 "KUAT" -> 90.0
                 "CUKUP" -> 68.0

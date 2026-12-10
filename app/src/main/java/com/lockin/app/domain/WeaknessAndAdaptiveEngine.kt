@@ -249,7 +249,7 @@ object WeaknessAndAdaptiveEngine {
         val oralBandEst = sortedOral.firstOrNull()?.estimatedBand?.takeIf { it.isNotBlank() }
             ?: if (sortedOral.isEmpty()) "Belum diuji" else "~${((3.5 + (oralScores.map { it.score }.average() / 100.0) * 4.5) * 2).toInt() / 2.0}"
         val writingAvg = writingAttempts.map { it.scratchpadStrokes }.filter { it > 0 }.average().takeIf { !it.isNaN() }?.toInt() ?: 0
-        val writingBandEst = if (writingAvg == 0) "Belum diuji" else "~${((4.0 + (writingAvg / 100.0) * 4.0) * 2).toInt() / 2.0}"
+        val writingBandEst = if (writingAvg == 0) "Belum diuji" else "~${((3.5 + (writingAvg / 100.0) * 4.5) * 2).toInt() / 2.0}"
         val debrecenEst = if (stemAttempts.isEmpty()) "Belum diuji" else "$overallAcc% (rata ${avgDur}d/soal)"
 
         val roadmaps = listOf(

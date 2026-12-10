@@ -17,7 +17,10 @@ data class PracticeProblem(
     val difficulty: String = "STANDARD",
     val adaptiveTip: String = "",
     val level: Int = 1,
-    val levelLabel: String = "Lv 1 · Fondasi"
+    val levelLabel: String = "Lv 1 · Fondasi",
+    val examTag: String = "SH Debrecen · MEXT · GKS",
+    val conceptSummary: String = "",
+    val trapDiagnostics: List<Pair<Double, String>> = emptyList()
 )
 
 data class InterviewPrompt(
@@ -99,17 +102,132 @@ object PracticeAndPromptGenerator {
     }
 
     private fun enrichScaffolding(p: PracticeProblem): PracticeProblem {
-        val autoHints = if (p.hints.isNotEmpty()) p.hints else listOf(
-            "Konsep inti: ${p.solutionSteps.firstOrNull() ?: "Identifikasi besaran diketahui dan rumus utamanya."}",
-            "Langkah awal: ${p.solutionSteps.getOrNull(1) ?: "Substitusikan angka perlahan satu baris per transformasi di Canvas."}",
-            "Versi Inggris: ${p.oralEnglishHint}"
-        )
+        val concept = p.conceptSummary.ifBlank { defaultConceptSummary(p.nodeId, p.level) }
+        val autoHints = if (p.hints.size >= 3) p.hints else buildLevelAwareHints(p, concept)
         val autoFrame = if (p.speakingFrame.isNotEmpty()) p.speakingFrame else listOf(
             "1. Buka (Identifikasi): 'First, let me identify the given equation/values for ${p.topicLabel}.'",
             "2. Langkah (Metode): '${p.oralEnglishHint}'",
             "3. Tutup (Verifikasi): 'Therefore, substituting the values gives the final result, which satisfies the condition.'"
         )
-        return p.copy(hints = autoHints, speakingFrame = autoFrame)
+        return p.copy(
+            conceptSummary = concept,
+            hints = autoHints,
+            speakingFrame = autoFrame
+        )
+    }
+
+    /**
+     * Generates 3 strictly non-leaking, level-aware Indonesian hints for Written Practice.
+     * NEVER leaks the final numeric/text answer and NEVER mixes Oral English hints into Written Practice.
+     */
+    private fun buildLevelAwareHints(p: PracticeProblem, concept: String): List<String> {
+        val safeStep1 = sanitizeHintStep(p.solutionSteps.firstOrNull().orEmpty(), p.expectedNumericAnswer)
+        val hint1 = when (p.level) {
+            1 -> "Konsep Dasar (Lv 1): $concept"
+            2 -> "Rumus & Pola (Lv 2): $concept"
+            3 -> "Identifikasi Jebakan (Lv 3): $concept"
+            else -> "Strategi Utama (Lv 4): $concept"
+        }
+        val hint2 = when {
+            safeStep1.isNotBlank() && p.level <= 2 ->
+                "Langkah Pertama: $safeStep1 Tulis di baris 1 Canvas lalu lanjutkan substitusi pelan-pelan."
+            safeStep1.isNotBlank() ->
+                "Arah Mulai: $safeStep1 Jangan terburu-buru; cek domain/tanda sebelum menyederhanakan."
+            else ->
+                "Langkah Pertama: Tuliskan dulu besaran yang diketahui dan ubah ke bentuk persamaan standar sebelum menghitung."
+        }
+        val hint3 = when (p.nodeId) {
+            "math_b1_algebra" -> if (p.level >= 3) {
+                "Cek Jebakan Akhir: Pastikan syarat domain terpenuhi (bukan akar palsu), cek tanda minus saat pindah ruas, dan substitusi ulang ke persamaan awal."
+            } else {
+                "Cek Langkah Akhir: Isolasi variabel di ruas kiri, periksa tanda (+/-) saat pindah ruas, lalu tes jawabanmu dengan substitusi balik."
+            }
+            "math_b2_functions" -> "Cek Langkah Akhir: Pastikan urutan fungsi luar-dalam tidak tertukar, cek apakah yang diminta x puncak atau nilai f(x), dan cek penyebut tidak nol."
+            "math_b3_trig" -> "Cek Langkah Akhir: Pastikan tanda sin/cos/tan sesuai kuadran (Kuadran II: sin +, cos -, tan -) dan cek apakah ada faktor pengali di depan fungsi."
+            "math_b4_calculus" -> "Cek Langkah Akhir: Untuk limit 0/0 faktorkan pembuat nol dulu; untuk turunan rantai jangan lupa kali turunan dalam; untuk integral masukkan batas atas dikurangi batas bawah."
+            "math_b5_sequences" -> "Cek Langkah Akhir: Cek apakah indeks mulai dari 1, cek tanda negatif pada beda d atau rasio r (hati-hati 1 - (-r) = 1 + r)."
+            "math_b6_combinatorics" -> "Cek Langkah Akhir: Pastikan apakah urutan berpengaruh (Permutasi vs Kombinasi) dan apakah lebih cepat memakai hitung komplemen (Total - Larangan)."
+            "math_b7_matrices_vectors" -> "Cek Langkah Akhir: Determinan 2x2 adalah ad - bc (bukan +bc); untuk det(kA) matriks 2x2 skalanya k^2; vektor tegak lurus artinya dot product = 0."
+            "math_b8_logic" -> "Cek Langkah Akhir: Cek arah panah implikasi (kontraposisi membalik DAN menegasi), De Morgan mengubah DAN menjadi ATAU, dan negasi 'semua > 0' adalah 'terdapat <= 0'."
+            "phys_mext_core" -> "Cek Langkah Akhir: Samakan semua satuan ke SI (m, s, kg, N, Ohm) dulu (km/jam dibagi 3.6 = m/s), lalu cek apakah rumus butuh faktor 1/2 atau kuadrat."
+            else -> "Cek Langkah Akhir: Periksa ulang operasi aritmetika, tanda negatif, dan satuan sebelum menekan Periksa."
+        }
+        return listOf(hint1, hint2, hint3)
+    }
+
+    private fun sanitizeHintStep(step: String, expectedAnswer: Double?): String {
+        if (step.isBlank()) return ""
+        var s = step.trim()
+        // If step ends with '= <number>' or '-> ... = <number>', drop the computed result tail so Hint 2 guides setup without spoiling answer
+        val lastEqIdx = s.lastIndexOf("=")
+        if (lastEqIdx > 0) {
+            val rhs = s.substring(lastEqIdx + 1).trim()
+            val rhsNum = AnswerEvaluator.parseMathNumber(rhs)
+            val spoilsExpected = expectedAnswer != null && rhsNum != null &&
+                kotlin.math.abs(rhsNum - expectedAnswer) <= maxOf(0.05, kotlin.math.abs(expectedAnswer) * 0.02)
+            if (spoilsExpected || s.count { it == '=' } >= 2) {
+                s = s.substring(0, lastEqIdx).trim().trimEnd('-', '>', ':', ',') + "."
+            }
+        }
+        return s.take(150)
+    }
+
+    private fun defaultConceptSummary(nodeId: String, level: Int): String = when (nodeId) {
+        "math_b1_algebra" -> when (level) {
+            1 -> "Isolasi variabel dengan operasi invers yang sama pada kedua ruas, atau pakai rumus Vieta (x1+x2 = -b/a, x1*x2 = c/a)."
+            2 -> "Eliminasi satu variabel pada SPLDV, atau samakan basis pangkat/logaritma: a^m = a^n -> m = n dan log_a(b) = c -> a^c = b."
+            3 -> "Gunakan identitas (x1+x2)^2 - 2x1x2, syarat domain sqrt(u) = v (wajib v >= 0), atau Teorema Sisa P(a)."
+            else -> "Substitusi variabel baru (mis. u = 2^x > 0) atau ubah pecahan simetris ke bentuk (x1+x2) dan (x1*x2)."
+        }
+        "math_b2_functions" -> when (level) {
+            1 -> "Untuk f^(-1)(y), cari x yang memenuhi f(x) = y; untuk domain akar sqrt(g(x)), syaratnya g(x) >= 0."
+            2 -> "Pada bentuk kuadrat a(x - h)^2 + k, titik puncak di (h, k) memberi minimum (a > 0) atau maksimum (a < 0)."
+            3 -> "Komposisi (f o g)(x) selalu dikerjakan dari DALAM ke LUAR: hitung g(x) dulu baru masukkan ke f."
+            else -> "Untuk invers fungsi rasional di satu titik y0, langsung selesaikan persamaan f(x) = y0 lalu cek x tidak membuat penyebut 0."
+        }
+        "math_b3_trig" -> when (level) {
+            1 -> "Hafalkan sudut istimewa: sin(30)=1/2, cos(60)=1/2, tan(45)=1, sin(60)=cos(30)=sqrt(3)/2."
+            2 -> "Gunakan identitas Pythagoras sin^2(t) + cos^2(t) = 1 dan Aturan Kosinus c^2 = a^2 + b^2 - 2ab cos(C)."
+            3 -> "Di Kuadran II (90-180 derajat), sin positif tetapi cos dan tan bernilai NEGATIF."
+            else -> "Sudut rangkap: sin(2t) = 2*sin(t)*cos(t) dan cos(2t) = 1 - 2*sin^2(t); selalu cek tanda kuadran."
+        }
+        "math_b4_calculus" -> when (level) {
+            1 -> "Limit 0/0 diselesaikan dengan memfaktorkan pembuat nol; turunan polinomial memakai aturan pangkat d/dx(x^n) = n*x^(n-1)."
+            2 -> "Gradien garis singgung = f'(x0); integral tentu F(b) - F(a); limit x->tak hingga pecahan polinomial = rasio koefisien pangkat tertinggi."
+            3 -> "Aturan rantai: d/dx[g(u)] = g'(u) * u'(x); integral fungsi ganjil pada [-a, a] selalu 0."
+            else -> "Optimasi: nyatakan target dalam 1 variabel memakai kendala, cari titik stasioner f'(x) = 0, lalu pastikan maksimum/minimum."
+        }
+        "math_b5_sequences" -> when (level) {
+            1 -> "Barisan aritmetika: a_n = a_1 + (n - 1)d; barisan geometri: a_n = a_1 * r^(n-1)."
+            2 -> "Jumlah deret aritmetika: S_n = (n/2)(2a_1 + (n - 1)d)."
+            3 -> "Jika diketahui a_p dan a_q, beda d = (a_q - a_p) / (q - p); perhatikan tanda negatif bila barisan menurun."
+            else -> "Deret geometri tak hingga konvergen (|r| < 1): S_inf = a / (1 - r). Waspadai tanda ganda bila r negatif."
+        }
+        "math_b6_combinatorics" -> when (level) {
+            1 -> "Jika urutan TIDAK penting pakai Kombinasi C(n, k) = n! / (k!(n-k)!)."
+            2 -> "Jika posisi/jabatan BERBEDA, urutan penting -> pakai Permutasi P(n, k) = n! / (n-k)!."
+            3 -> "Jika 1 orang wajib masuk, kurangi n dan k masing-masing 1 sebelum menghitung kombinasi sisa."
+            else -> "Untuk 'minimal 1', pakai komplemen: Total semua cara dikurangi cara yang TIDAK memuat sama sekali."
+        }
+        "math_b7_matrices_vectors" -> when (level) {
+            1 -> "Dot product: u . v = u1*v1 + u2*v2. Dua vektor tegak lurus jika dan hanya jika u . v = 0."
+            2 -> "Determinan matriks 2x2: det([[a, b], [c, d]]) = ad - bc."
+            3 -> "Matriks singular (tidak punya invers) terjadi tepat saat det(A) = 0."
+            else -> "Sifat skala determinan matriks n x n: det(kA) = k^n * det(A)."
+        }
+        "math_b8_logic" -> when (level) {
+            1 -> "Kontraposisi dari P -> Q adalah ~Q -> ~P (balik urutan lalu negasikan keduanya)."
+            2 -> "Negasi 'Untuk semua x, P(x)' adalah 'Terdapat x sehingga ~P(x)' (ingat negasi '>' adalah '<=')."
+            3 -> "Hukum De Morgan: ~(P DAN Q) ekuivalen dengan (~P ATAU ~Q)."
+            else -> "Dalam P -> Q, P adalah syarat CUKUP bagi Q, sedangkan Q adalah syarat PERLU bagi P."
+        }
+        "phys_mext_core" -> when (level) {
+            1 -> "GLBB: v = v0 + at; Energi Kinetik: Ek = 1/2 m v^2; Gelombang: v = f * lambda."
+            2 -> "Hukum Newton II: a = F_net / m; Kontrol P: u_P = Kp * (setpoint - sensor); Daya listrik: P = V^2 / R."
+            3 -> "Selalu konversi km/jam ke m/s (bagi 3.6); resistor paralel R_eq = (R1*R2)/(R1+R2)."
+            else -> "Kekekalan momentum: m1*v1 = (m1+m2)*v'; Kekekalan energi mekanik: mgh = 1/2 m v^2 -> v = sqrt(2gh)."
+        }
+        else -> "Identifikasi besaran diketahui, tulis rumus utama di baris 1 Canvas, lalu substitusi bertahap."
     }
 
     private fun generateAlgebra(rng: Random, nodeId: String, level: Int): PracticeProblem {
@@ -153,83 +271,157 @@ object PracticeAndPromptGenerator {
                 }
             }
             2 -> {
-                if (rng.nextInt(2) == 0) {
-                    val a = rng.nextInt(2, 6)
-                    val x = rng.nextInt(2, 9)
-                    val b = rng.nextInt(3, 12)
-                    PracticeProblem(
-                        id = "alg2_sys_${a}_${x}_$b",
-                        nodeId = nodeId,
-                        topicLabel = "Aljabar · Lv 2 Sistem Linear",
-                        question = "Jika ${a}x + y = ${a * x + b} dan x - y = ${x - b}, berapakah nilai x?",
-                        expectedNumericAnswer = x.toDouble(),
-                        solutionSteps = listOf(
-                            "Jumlahkan kedua persamaan untuk mengeliminasi y: (${a + 1})x = ${(a + 1) * x}",
-                            "Bagi dengan ${a + 1}: x = $x"
-                        ),
-                        oralEnglishHint = "Adding the two equations directly cancels y and yields ${(a + 1)}x = ${(a + 1) * x}."
-                    )
-                } else {
-                    val base = rng.nextInt(2, 5)
-                    val p = rng.nextInt(2, 5)
-                    val k = rng.nextInt(1, 5)
-                    val target = base.toDouble().pow(p + 2).toInt()
-                    PracticeProblem(
-                        id = "alg2_exp_${base}_${p}_$k",
-                        nodeId = nodeId,
-                        topicLabel = "Aljabar · Lv 2 Eksponen",
-                        question = "Selesaikan untuk x: $base^(2x - $k) = $target.",
-                        expectedNumericAnswer = (p + 2 + k) / 2.0,
-                        solutionSteps = listOf(
-                            "Ubah ruas kanan ke basis $base: $target = $base^${p + 2}",
-                            "Samakan pangkat: 2x - $k = ${p + 2} -> 2x = ${p + 2 + k}",
-                            "x = ${(p + 2 + k) / 2.0}"
-                        ),
-                        oralEnglishHint = "Rewrite both sides with the same base $base, then equate the exponents."
-                    )
+                when (rng.nextInt(3)) {
+                    0 -> {
+                        val a = rng.nextInt(2, 6)
+                        val x = rng.nextInt(2, 9)
+                        val b = rng.nextInt(3, 12)
+                        PracticeProblem(
+                            id = "alg2_sys_${a}_${x}_$b",
+                            nodeId = nodeId,
+                            topicLabel = "Aljabar · Lv 2 Sistem Linear",
+                            question = "Jika ${a}x + y = ${a * x + b} dan x - y = ${x - b}, berapakah nilai x?",
+                            expectedNumericAnswer = x.toDouble(),
+                            solutionSteps = listOf(
+                                "Jumlahkan kedua persamaan untuk mengeliminasi y: (${a + 1})x = ${(a + 1) * x}",
+                                "Bagi dengan ${a + 1}: x = $x"
+                            ),
+                            oralEnglishHint = "Adding the two equations directly cancels y and yields ${(a + 1)}x = ${(a + 1) * x}.",
+                            examTag = "SH Debrecen CS · MEXT Math B",
+                            trapDiagnostics = listOf(
+                                b.toDouble() to "Nilai $b adalah y, bukan x! Soal menanyakan nilai x."
+                            )
+                        )
+                    }
+                    1 -> {
+                        val base = rng.nextInt(2, 5)
+                        val p = rng.nextInt(2, 5)
+                        val k = rng.nextInt(1, 5)
+                        val target = base.toDouble().pow(p + 2).toInt()
+                        PracticeProblem(
+                            id = "alg2_exp_${base}_${p}_$k",
+                            nodeId = nodeId,
+                            topicLabel = "Aljabar · Lv 2 Eksponen",
+                            question = "Selesaikan untuk x: $base^(2x - $k) = $target.",
+                            expectedNumericAnswer = (p + 2 + k) / 2.0,
+                            solutionSteps = listOf(
+                                "Ubah ruas kanan ke basis $base: $target = $base^${p + 2}",
+                                "Samakan pangkat: 2x - $k = ${p + 2} -> 2x = ${p + 2 + k}",
+                                "x = ${(p + 2 + k) / 2.0}"
+                            ),
+                            oralEnglishHint = "Rewrite both sides with the same base $base, then equate the exponents.",
+                            examTag = "SH Debrecen CS · MEXT Math B",
+                            trapDiagnostics = listOf(
+                                ((p + 2 - k) / 2.0) to "Tanda minus saat memindahkan -$k terbalik! Seharusnya ditambah $k menjadi ${p + 2 + k}."
+                            )
+                        )
+                    }
+                    else -> {
+                        // Logarithm equation (classic SH Debrecen CS & MEXT Math B)
+                        val p = rng.nextInt(3, 6)
+                        val k = rng.nextInt(2, 9)
+                        val rhs = 1 shl p
+                        val x = (rhs + k) / 2.0
+                        PracticeProblem(
+                            id = "alg2_log_${p}_$k",
+                            nodeId = nodeId,
+                            topicLabel = "Aljabar · Lv 2 Persamaan Logaritma",
+                            question = "Selesaikan untuk x: log_2(2x - $k) = $p. (Basis logaritma adalah 2)",
+                            expectedNumericAnswer = x,
+                            solutionSteps = listOf(
+                                "Ubah bentuk logaritma ke eksponen: 2x - $k = 2^$p = $rhs.",
+                                "Pindahkan -$k: 2x = $rhs + $k = ${rhs + k}.",
+                                "Bagi 2: x = $x (cek domain: 2x - $k = $rhs > 0, valid)."
+                            ),
+                            oralEnglishHint = "Convert the base-2 logarithm to exponential form: 2x - $k = 2^$p = $rhs, then solve for x.",
+                            examTag = "SH Debrecen CS · MEXT Math B",
+                            trapDiagnostics = listOf(
+                                ((2 * p + k) / 2.0) to "Hati-hati! log_2(u) = $p berarti u = 2^$p ($rhs), BUKAN 2 * $p (${2 * p})."
+                            )
+                        )
+                    }
                 }
             }
             3 -> {
-                if (rng.nextInt(2) == 0) {
-                    // Tricky Vieta sum-of-squares trap: students often compute (x1+x2)^2 and forget -2*x1*x2!
-                    val r1 = rng.nextInt(2, 6)
-                    val r2 = rng.nextInt(r1 + 1, 9)
-                    val s = r1 + r2
-                    val p = r1 * r2
-                    val ans = r1 * r1 + r2 * r2
-                    PracticeProblem(
-                        id = "alg3_vieta_sq_${r1}_$r2",
-                        nodeId = nodeId,
-                        topicLabel = "Aljabar · Lv 3 Tricky (Vieta Kuadrat)",
-                        question = "Jika x1 dan x2 adalah akar-akar x^2 - ${s}x + $p = 0, hitung nilai x1^2 + x2^2. (Hati-hati: bukan (x1+x2)^2!)",
-                        expectedNumericAnswer = ans.toDouble(),
-                        solutionSteps = listOf(
-                            "Dari Vieta: x1 + x2 = $s dan x1 * x2 = $p.",
-                            "Gunakan identitas aljabar: x1^2 + x2^2 = (x1 + x2)^2 - 2(x1*x2).",
-                            "Jebakan umum adalah lupa mengurangi 2*x1*x2: ${s}^2 - 2($p) = ${s * s} - ${2 * p} = $ans."
-                        ),
-                        oralEnglishHint = "Apply the algebraic identity x1^2 + x2^2 = (x1 + x2)^2 - 2*x1*x2 using Vieta's formulas instead of solving each root."
-                    )
-                } else {
-                    // Tricky radical extraneous-root trap: sqrt(x + offset) = x - b -> valid root satisfies x >= b
-                    val b = rng.nextInt(2, 6)
-                    val k = rng.nextInt(2, 6)
-                    val xValid = b + k
-                    val offset = k * k - xValid
-                    val offsetText = if (offset >= 0) "+ $offset" else "- ${-offset}"
-                    PracticeProblem(
-                        id = "alg3_rad_${b}_$k",
-                        nodeId = nodeId,
-                        topicLabel = "Aljabar · Lv 3 Tricky (Akar Palsu)",
-                        question = "Tentukan nilai x real yang memenuhi persamaan akar sqrt(x $offsetText) = x - $b. (Cek syarat domain agar tidak terjebak akar palsu!)",
-                        expectedNumericAnswer = xValid.toDouble(),
-                        solutionSteps = listOf(
-                            "Syarat domain ruas kanan non-negatif: x - $b >= 0 -> x >= $b.",
-                            "Kuadratkan kedua ruas: x $offsetText = (x - $b)^2 -> x^2 - ${2 * b + 1}x + ${b * b - offset} = 0.",
-                            "Faktorkan: akar yang memenuhi x >= $b hanyalah x = $xValid (akar lainnya < $b adalah akar palsu)."
-                        ),
-                        oralEnglishHint = "Because a square root is non-negative, we must enforce x >= $b before squaring both sides to reject the extraneous root."
-                    )
+                when (rng.nextInt(3)) {
+                    0 -> {
+                        // Tricky Vieta sum-of-squares trap: students often compute (x1+x2)^2 and forget -2*x1*x2!
+                        val r1 = rng.nextInt(2, 6)
+                        val r2 = rng.nextInt(r1 + 1, 9)
+                        val s = r1 + r2
+                        val p = r1 * r2
+                        val ans = r1 * r1 + r2 * r2
+                        PracticeProblem(
+                            id = "alg3_vieta_sq_${r1}_$r2",
+                            nodeId = nodeId,
+                            topicLabel = "Aljabar · Lv 3 Tricky (Vieta Kuadrat)",
+                            question = "Jika x1 dan x2 adalah akar-akar x^2 - ${s}x + $p = 0, hitung nilai x1^2 + x2^2.",
+                            expectedNumericAnswer = ans.toDouble(),
+                            solutionSteps = listOf(
+                                "Dari Vieta: x1 + x2 = $s dan x1 * x2 = $p.",
+                                "Gunakan identitas aljabar: x1^2 + x2^2 = (x1 + x2)^2 - 2(x1*x2).",
+                                "Substitusi: ${s}^2 - 2($p) = ${s * s} - ${2 * p} = $ans."
+                            ),
+                            oralEnglishHint = "Apply the algebraic identity x1^2 + x2^2 = (x1 + x2)^2 - 2*x1*x2 using Vieta's formulas instead of solving each root.",
+                            examTag = "SH Debrecen CS · GKS-U POSTECH",
+                            trapDiagnostics = listOf(
+                                (s * s).toDouble() to "Jebakan klasik! (x1 + x2)^2 = x1^2 + 2*x1*x2 + x2^2, jadi kamu lupa mengurangi 2*x1*x2 = ${2 * p}.",
+                                (s * s - p).toDouble() to "Hampir tepat, tapi suku pengurang pada identitas adalah 2*x1*x2 (faktor 2), bukan 1*x1*x2."
+                            )
+                        )
+                    }
+                    1 -> {
+                        // Tricky radical extraneous-root trap: sqrt(x + offset) = x - b -> valid root satisfies x >= b
+                        val b = rng.nextInt(2, 6)
+                        val k = rng.nextInt(2, 6)
+                        val xValid = b + k
+                        val offset = k * k - xValid
+                        val xExtraneous = (2 * b + 1) - xValid
+                        val offsetText = if (offset >= 0) "+ $offset" else "- ${-offset}"
+                        PracticeProblem(
+                            id = "alg3_rad_${b}_$k",
+                            nodeId = nodeId,
+                            topicLabel = "Aljabar · Lv 3 Tricky (Akar Palsu)",
+                            question = "Tentukan nilai x real yang memenuhi persamaan akar sqrt(x $offsetText) = x - $b.",
+                            expectedNumericAnswer = xValid.toDouble(),
+                            solutionSteps = listOf(
+                                "Syarat domain ruas kanan non-negatif: x - $b >= 0 -> x >= $b.",
+                                "Kuadratkan kedua ruas: x $offsetText = (x - $b)^2 -> x^2 - ${2 * b + 1}x + ${b * b - offset} = 0.",
+                                "Faktorkan: akar yang memenuhi x >= $b hanyalah x = $xValid (x = $xExtraneous ditolak karena $xExtraneous < $b)."
+                            ),
+                            oralEnglishHint = "Because a square root is non-negative, we must enforce x >= $b before squaring both sides to reject the extraneous root.",
+                            examTag = "MEXT Math B · SH Debrecen CS",
+                            trapDiagnostics = listOf(
+                                xExtraneous.toDouble() to "Terjebak akar palsu! x = $xExtraneous membuat ruas kanan ($xExtraneous - $b = ${xExtraneous - b}) bernilai negatif, padahal hasil akar kuadrat selalu >= 0."
+                            )
+                        )
+                    }
+                    else -> {
+                        // Polynomial Remainder Theorem (classic SH Debrecen & MEXT)
+                        val a = rng.nextInt(1, 4)
+                        val c2 = rng.nextInt(2, 5)
+                        val c1 = rng.nextInt(2, 7)
+                        val c0 = rng.nextInt(1, 9)
+                        val rem = a * a * a - c2 * a * a + c1 * a + c0
+                        val remNeg = (-a) * (-a) * (-a) - c2 * (-a) * (-a) + c1 * (-a) + c0
+                        PracticeProblem(
+                            id = "alg3_rem_${a}_${c2}_$c1",
+                            nodeId = nodeId,
+                            topicLabel = "Aljabar · Lv 3 Tricky (Teorema Sisa)",
+                            question = "Berapakah sisa pembagian polinomial P(x) = x^3 - ${c2}x^2 + ${c1}x + $c0 oleh (x - $a)?",
+                            expectedNumericAnswer = rem.toDouble(),
+                            solutionSteps = listOf(
+                                "Teorema Sisa: sisa pembagian P(x) oleh (x - $a) adalah P($a).",
+                                "Substitusi x = $a: P($a) = ($a)^3 - $c2($a)^2 + $c1($a) + $c0 = ${a * a * a} - ${c2 * a * a} + ${c1 * a} + $c0.",
+                                "Sisa = $rem."
+                            ),
+                            oralEnglishHint = "By the Polynomial Remainder Theorem, dividing P(x) by (x - $a) leaves remainder P($a).",
+                            examTag = "MEXT Math B · SH Debrecen CS",
+                            trapDiagnostics = listOf(
+                                remNeg.toDouble() to "Tanda substitusi terbalik! Pembagi (x - $a) berakar di x = +$a (bukan -$a)."
+                            )
+                        )
+                    }
                 }
             }
             else -> {
@@ -321,18 +513,24 @@ object PracticeAndPromptGenerator {
                     val x0 = rng.nextInt(2, 5)
                     val gx = x0 * x0 + d
                     val fgx = 2 * gx - c
+                    val fx = 2 * x0 - c
+                    val gfx = fx * fx + d
                     PracticeProblem(
                         id = "fn3_comp_${c}_${d}_$x0",
                         nodeId = nodeId,
                         topicLabel = "Fungsi · Lv 3 Tricky (Komposisi f(g(x)))",
-                        question = "Diketahui f(x) = 2x - $c dan g(x) = x^2 + $d. Hitung nilai (f o g)($x0). (Jangan tertukar dengan (g o f)($x0)!)",
+                        question = "Diketahui f(x) = 2x - $c dan g(x) = x^2 + $d. Hitung nilai (f o g)($x0).",
                         expectedNumericAnswer = fgx.toDouble(),
                         solutionSteps = listOf(
                             "(f o g)($x0) berarti f(g($x0)), jadi hitung fungsi dalam g($x0) lebih dulu.",
                             "g($x0) = ${x0}^2 + $d = $gx.",
                             "f($gx) = 2($gx) - $c = $fgx."
                         ),
-                        oralEnglishHint = "Evaluate composition from the inside out: compute g($x0) first, then plug that result into f."
+                        oralEnglishHint = "Evaluate composition from the inside out: compute g($x0) first, then plug that result into f.",
+                        examTag = "SH Debrecen CS · MEXT Math B",
+                        trapDiagnostics = listOf(
+                            gfx.toDouble() to "Urutan komposisi terbalik! Kamu menghitung (g o f)($x0) = $gfx, padahal soal meminta (f o g)($x0) = f(g($x0))."
+                        )
                     )
                 } else {
                     // Tricky: downward parabola MAXIMUM with negative leading coefficient
@@ -350,7 +548,11 @@ object PracticeAndPromptGenerator {
                             "Absis puncak x_p = -b / (2a) = -(${2 * a * h}) / (-${2 * a}) = $h.",
                             "Substitusi x = $h: f($h) = -$a(0)^2 + $k = $k."
                         ),
-                        oralEnglishHint = "With a negative leading coefficient, complete the square or find the vertex x = -b/(2a) = $h to get maximum value $k."
+                        oralEnglishHint = "With a negative leading coefficient, complete the square or find the vertex x = -b/(2a) = $h to get maximum value $k.",
+                        examTag = "SH Debrecen CS · GKS-U POSTECH",
+                        trapDiagnostics = listOf(
+                            h.toDouble() to "Nilai $h adalah absis puncak x_p! Soal meminta NILAI MAKSIMUM f(x_p), jadi masukkan x = $h kembali ke f(x)."
+                        )
                     )
                 }
             }
@@ -409,22 +611,46 @@ object PracticeAndPromptGenerator {
                 )
             }
             2 -> {
-                val k = rng.nextInt(3, 9)
-                val m = rng.nextInt(2, 8)
-                val ans = k + m * 0.5
-                PracticeProblem(
-                    id = "trig2_pyth_${k}_$m",
-                    nodeId = nodeId,
-                    topicLabel = "Trigonometri · Lv 2 Identitas Pythagoras",
-                    question = "Sederhanakan dan hitung nilai eksak: $k * sin^2(37°) + $k * cos^2(37°) + $m * cos(60°).",
-                    expectedNumericAnswer = ans,
-                    solutionSteps = listOf(
-                        "Faktorkan $k: $k * (sin^2(37°) + cos^2(37°)) = $k * 1 = $k (identitas Pythagoras).",
-                        "Tambahkan $m * cos(60°) = $m * 0.5 = ${m * 0.5}.",
-                        "Total = $ans."
-                    ),
-                    oralEnglishHint = "Factor out $k and apply the Pythagorean identity sin^2(theta) + cos^2(theta) = 1 before adding $m * cos(60°)."
-                )
+                if (rng.nextInt(2) == 0) {
+                    val k = rng.nextInt(3, 9)
+                    val m = rng.nextInt(2, 8)
+                    val ans = k + m * 0.5
+                    PracticeProblem(
+                        id = "trig2_pyth_${k}_$m",
+                        nodeId = nodeId,
+                        topicLabel = "Trigonometri · Lv 2 Identitas Pythagoras",
+                        question = "Sederhanakan dan hitung nilai eksak: $k * sin^2(37°) + $k * cos^2(37°) + $m * cos(60°).",
+                        expectedNumericAnswer = ans,
+                        solutionSteps = listOf(
+                            "Faktorkan $k: $k * (sin^2(37°) + cos^2(37°)) = $k * 1 = $k (identitas Pythagoras).",
+                            "Tambahkan $m * cos(60°) = $m * 0.5 = ${m * 0.5}.",
+                            "Total = $ans."
+                        ),
+                        oralEnglishHint = "Factor out $k and apply the Pythagorean identity sin^2(theta) + cos^2(theta) = 1 before adding $m * cos(60°).",
+                        examTag = "SH Debrecen CS · MEXT Math B"
+                    )
+                } else {
+                    // Law of Cosines at 60 deg: c^2 = a^2 + b^2 - 2ab*cos(60) = a^2 + b^2 - ab -> pick clean integer triples (3,8,7) or (5,8,7) or (7,8,7)
+                    val triples = listOf(Triple(3, 8, 7), Triple(5, 8, 7), Triple(6, 16, 14), Triple(10, 16, 14))
+                    val (a, b, c) = triples[rng.nextInt(triples.size)]
+                    PracticeProblem(
+                        id = "trig2_loc_${a}_$b",
+                        nodeId = nodeId,
+                        topicLabel = "Trigonometri · Lv 2 Aturan Kosinus",
+                        question = "Pada segitiga dengan sisi a = $a, b = $b, dan sudut apit C = 60 derajat, hitung panjang sisi c di depan sudut C.",
+                        expectedNumericAnswer = c.toDouble(),
+                        solutionSteps = listOf(
+                            "Aturan Kosinus: c^2 = a^2 + b^2 - 2*a*b*cos(60°).",
+                            "Karena cos(60°) = 1/2: c^2 = ${a * a} + ${b * b} - ${a * b} = ${c * c}.",
+                            "c = sqrt(${c * c}) = $c."
+                        ),
+                        oralEnglishHint = "Apply the Law of Cosines c^2 = a^2 + b^2 - 2ab cos(60°), then take the positive square root.",
+                        examTag = "SH Debrecen CS · MEXT Math B",
+                        trapDiagnostics = listOf(
+                            (c * c).toDouble() to "Nilai ${c * c} masih berupa c^2! Jangan lupa menarik akar kuadrat untuk memperoleh c."
+                        )
+                    )
+                }
             }
             3 -> {
                 // Tricky Quadrant II/III negative sign traps!
@@ -436,13 +662,17 @@ object PracticeAndPromptGenerator {
                         id = "trig3_q2_${k}_$m",
                         nodeId = nodeId,
                         topicLabel = "Trigonometri · Lv 3 Tricky (Tanda Kuadran II)",
-                        question = "Hitung nilai eksak dari ${2 * k} * cos(120°) + ${2 * m} * sin(30°). (Waspada tanda kosinus di Kuadran II!)",
+                        question = "Hitung nilai eksak dari ${2 * k} * cos(120°) + ${2 * m} * sin(30°).",
                         expectedNumericAnswer = ans,
                         solutionSteps = listOf(
                             "120° berada di Kuadran II sehingga cos(120°) = -cos(60°) = -1/2 (bukan +1/2!).",
                             "${2 * k} * (-1/2) + ${2 * m} * (1/2) = -$k + $m = ${m - k}."
                         ),
-                        oralEnglishHint = "Since 120 degrees lies in Quadrant II, cosine is negative: cos(120°) = -1/2."
+                        oralEnglishHint = "Since 120 degrees lies in Quadrant II, cosine is negative: cos(120°) = -1/2.",
+                        examTag = "MEXT Math B · SH Debrecen CS",
+                        trapDiagnostics = listOf(
+                            (k + m).toDouble() to "Terjebak tanda Kuadran II! Kamu memakai cos(120°) = +1/2, padahal di Kuadran II kosinus bernilai NEGATIF (-1/2)."
+                        )
                     )
                 } else {
                     val ans = (-k + m).toDouble()
@@ -457,7 +687,11 @@ object PracticeAndPromptGenerator {
                             "cos(60°) = 1/2 -> ${2 * m} * (1/2) = $m.",
                             "Total = -$k + $m = ${m - k}."
                         ),
-                        oralEnglishHint = "In Quadrant II tangent is negative, so tan(135°) equals -1."
+                        oralEnglishHint = "In Quadrant II tangent is negative, so tan(135°) equals -1.",
+                        examTag = "MEXT Math B · SH Debrecen CS",
+                        trapDiagnostics = listOf(
+                            (k + m).toDouble() to "Terjebak tanda tan(135°)! Di Kuadran II tangen bernilai NEGATIF (-1), bukan +1."
+                        )
                     )
                 }
             }
@@ -499,57 +733,108 @@ object PracticeAndPromptGenerator {
     private fun generateCalculus(rng: Random, nodeId: String, level: Int): PracticeProblem {
         return when (level) {
             1 -> {
-                val a = rng.nextInt(2, 6)
-                val b = rng.nextInt(1, 8)
-                val x0 = rng.nextInt(1, 5)
-                val ans = 2 * a * x0 + b
-                PracticeProblem(
-                    id = "calc1_pow_${a}_${b}_$x0",
-                    nodeId = nodeId,
-                    topicLabel = "Kalkulus · Lv 1 Aturan Pangkat Turunan",
-                    question = "Diberikan f(x) = ${a}x^2 + ${b}x. Hitung nilai turunan pertama f'($x0).",
-                    expectedNumericAnswer = ans.toDouble(),
-                    solutionSteps = listOf(
-                        "Gunakan aturan pangkat: f'(x) = ${2 * a}x + $b.",
-                        "Substitusi x = $x0: f'($x0) = ${2 * a}($x0) + $b = $ans."
-                    ),
-                    oralEnglishHint = "Differentiate term by term using the power rule to get ${2 * a}x + $b, then evaluate at x = $x0."
-                )
-            }
-            2 -> {
                 if (rng.nextInt(2) == 0) {
-                    val a = rng.nextInt(2, 6)
-                    val b = rng.nextInt(1, 8)
-                    val x0 = rng.nextInt(1, 5)
-                    val deriv = 3 * a * x0 * x0 + 2 * b * x0
+                    // Authentic 0/0 Limit (matches Blok 4: Limit, Turunan & Integral!)
+                    val a = rng.nextInt(2, 8)
+                    val ans = 2 * a
                     PracticeProblem(
-                        id = "calc2_tan_${a}_${b}_$x0",
+                        id = "calc1_lim00_$a",
                         nodeId = nodeId,
-                        topicLabel = "Kalkulus · Lv 2 Garis Singgung",
-                        question = "Tentukan gradien garis singgung kurva f(x) = ${a}x^3 + ${b}x^2 di x = $x0.",
-                        expectedNumericAnswer = deriv.toDouble(),
+                        topicLabel = "Kalkulus · Lv 1 Limit Bentuk 0/0",
+                        question = "Hitung nilai limit: lim(x -> $a) dari (x^2 - ${a * a}) / (x - $a).",
+                        expectedNumericAnswer = ans.toDouble(),
                         solutionSteps = listOf(
-                            "Turunkan terhadap x: f'(x) = ${3 * a}x^2 + ${2 * b}x.",
-                            "Evaluasi di x = $x0: f'($x0) = ${3 * a}(${x0 * x0}) + ${2 * b}($x0) = $deriv."
+                            "Substitusi langsung memberi 0/0 (bentuk tak tentu), jadi faktorkan pembilang: x^2 - ${a * a} = (x - $a)(x + $a).",
+                            "Coret faktor pembuat nol (x - $a) sehingga tersisa (x + $a).",
+                            "Substitusi x = $a: $a + $a = $ans."
                         ),
-                        oralEnglishHint = "The tangent slope equals the first derivative evaluated at x = $x0."
+                        oralEnglishHint = "Factor the numerator as a difference of squares (x - $a)(x + $a), cancel (x - $a), then substitute x = $a.",
+                        examTag = "SH Debrecen CS · MEXT Math B",
+                        trapDiagnostics = listOf(
+                            0.0 to "Bentuk 0/0 BUKAN berarti nilainya 0! Faktorkan pembilang untuk mencoret (x - $a) terlebih dahulu."
+                        )
                     )
                 } else {
                     val a = rng.nextInt(2, 6)
-                    val upper = rng.nextInt(2, 5)
-                    val integralVal = a * upper * upper * upper
+                    val b = rng.nextInt(1, 8)
+                    val x0 = rng.nextInt(1, 5)
+                    val ans = 2 * a * x0 + b
                     PracticeProblem(
-                        id = "calc2_int_${a}_$upper",
+                        id = "calc1_pow_${a}_${b}_$x0",
                         nodeId = nodeId,
-                        topicLabel = "Kalkulus · Lv 2 Integral Tentu",
-                        question = "Hitung integral tentu dari 0 sampai $upper untuk fungsi f(x) = ${a * 3}x^2 dx.",
-                        expectedNumericAnswer = integralVal.toDouble(),
+                        topicLabel = "Kalkulus · Lv 1 Aturan Pangkat Turunan",
+                        question = "Diberikan f(x) = ${a}x^2 + ${b}x. Hitung nilai turunan pertama f'($x0).",
+                        expectedNumericAnswer = ans.toDouble(),
                         solutionSteps = listOf(
-                            "Antiturunan dari ${a * 3}x^2 adalah ${a}x^3.",
-                            "Evaluasi batas [0, $upper]: ${a}($upper)^3 - 0 = $integralVal."
+                            "Gunakan aturan pangkat: f'(x) = ${2 * a}x + $b.",
+                            "Substitusi x = $x0: f'($x0) = ${2 * a}($x0) + $b = $ans."
                         ),
-                        oralEnglishHint = "By the Fundamental Theorem of Calculus, integrate ${a * 3}x^2 to ${a}x^3 and evaluate from 0 to $upper."
+                        oralEnglishHint = "Differentiate term by term using the power rule to get ${2 * a}x + $b, then evaluate at x = $x0.",
+                        examTag = "SH Debrecen CS · MEXT Math B"
                     )
+                }
+            }
+            2 -> {
+                when (rng.nextInt(3)) {
+                    0 -> {
+                        val a = rng.nextInt(2, 6)
+                        val b = rng.nextInt(1, 8)
+                        val x0 = rng.nextInt(1, 5)
+                        val deriv = 3 * a * x0 * x0 + 2 * b * x0
+                        PracticeProblem(
+                            id = "calc2_tan_${a}_${b}_$x0",
+                            nodeId = nodeId,
+                            topicLabel = "Kalkulus · Lv 2 Garis Singgung",
+                            question = "Tentukan gradien garis singgung kurva f(x) = ${a}x^3 + ${b}x^2 di x = $x0.",
+                            expectedNumericAnswer = deriv.toDouble(),
+                            solutionSteps = listOf(
+                                "Turunkan terhadap x: f'(x) = ${3 * a}x^2 + ${2 * b}x.",
+                                "Evaluasi di x = $x0: f'($x0) = ${3 * a}(${x0 * x0}) + ${2 * b}($x0) = $deriv."
+                            ),
+                            oralEnglishHint = "The tangent slope equals the first derivative evaluated at x = $x0.",
+                            examTag = "SH Debrecen CS · MEXT Math B"
+                        )
+                    }
+                    1 -> {
+                        val a = rng.nextInt(2, 6)
+                        val upper = rng.nextInt(2, 5)
+                        val integralVal = a * upper * upper * upper
+                        PracticeProblem(
+                            id = "calc2_int_${a}_$upper",
+                            nodeId = nodeId,
+                            topicLabel = "Kalkulus · Lv 2 Integral Tentu",
+                            question = "Hitung integral tentu dari 0 sampai $upper untuk fungsi f(x) = ${a * 3}x^2 dx.",
+                            expectedNumericAnswer = integralVal.toDouble(),
+                            solutionSteps = listOf(
+                                "Antiturunan dari ${a * 3}x^2 adalah ${a}x^3.",
+                                "Evaluasi batas [0, $upper]: ${a}($upper)^3 - 0 = $integralVal."
+                            ),
+                            oralEnglishHint = "By the Fundamental Theorem of Calculus, integrate ${a * 3}x^2 to ${a}x^3 and evaluate from 0 to $upper.",
+                            examTag = "SH Debrecen CS · MEXT Math B"
+                        )
+                    }
+                    else -> {
+                        // Limit at infinity (SH Debrecen CS & MEXT Math B staple)
+                        val c = rng.nextInt(2, 6)
+                        val mult = rng.nextInt(2, 6)
+                        val a = c * mult
+                        val b = rng.nextInt(3, 11)
+                        val d = rng.nextInt(1, 9)
+                        PracticeProblem(
+                            id = "calc2_liminf_${a}_$c",
+                            nodeId = nodeId,
+                            topicLabel = "Kalkulus · Lv 2 Limit Tak Hingga",
+                            question = "Hitung nilai limit: lim(x -> tak hingga) dari (${a}x^2 + ${b}x) / (${c}x^2 + $d).",
+                            expectedNumericAnswer = mult.toDouble(),
+                            solutionSteps = listOf(
+                                "Bagi pembilang dan penyebut dengan pangkat tertinggi x^2.",
+                                "Diperoleh ($a + $b/x) / ($c + $d/x^2); saat x -> tak hingga, suku 1/x dan 1/x^2 menuju 0.",
+                                "Hasil = $a / $c = $mult."
+                            ),
+                            oralEnglishHint = "Divide numerator and denominator by the highest power x^2; lower-order terms vanish, leaving the ratio of leading coefficients $a/$c.",
+                            examTag = "SH Debrecen CS · MEXT Math B"
+                        )
+                    }
                 }
             }
             3 -> {
@@ -560,21 +845,25 @@ object PracticeAndPromptGenerator {
                     val x0 = rng.nextInt(1, 3)
                     val inner = a * x0 + b
                     val ans = 3 * a * inner * inner
+                    val noChainTrap = 3 * inner * inner
                     PracticeProblem(
                         id = "calc3_chain_${a}_${b}_$x0",
                         nodeId = nodeId,
                         topicLabel = "Kalkulus · Lv 3 Tricky (Aturan Rantai)",
-                        question = "Jika f(x) = (${a}x + $b)^3, hitung f'($x0). (Jangan lupa turunan fungsi dalam!)",
+                        question = "Jika f(x) = (${a}x + $b)^3, hitung f'($x0).",
                         expectedNumericAnswer = ans.toDouble(),
                         solutionSteps = listOf(
                             "Aturan rantai: f'(x) = 3(${a}x + $b)^2 * d/dx(${a}x + $b) = ${3 * a}(${a}x + $b)^2.",
-                            "Jebakan umum: lupa mengalikan koefisien dalam $a.",
-                            "Di x = $x0: ${3 * a} * (${inner})^2 = ${3 * a} * ${inner * inner} = $ans."
+                            "Substitusi x = $x0: ${3 * a} * (${inner})^2 = ${3 * a} * ${inner * inner} = $ans."
                         ),
-                        oralEnglishHint = "Apply the chain rule: differentiate the outer cube and multiply by the inner derivative $a."
+                        oralEnglishHint = "Apply the chain rule: differentiate the outer cube and multiply by the inner derivative $a.",
+                        examTag = "MEXT Math B · GKS-U POSTECH",
+                        trapDiagnostics = listOf(
+                            noChainTrap.toDouble() to "Lupa Aturan Rantai! Kamu menurunkan pangkat luar 3(${a}x+$b)^2 = $noChainTrap tetapi lupa mengalikan turunan dalam d/dx(${a}x+$b) = $a."
+                        )
                     )
                 } else {
-                    // Tricky: symmetric odd-function integral trap ∫_{-a}^{a} (k*x^3 + c) dx = 2*a*c
+                    // Tricky: symmetric odd-function integral trap
                     val a = rng.nextInt(2, 5)
                     val k = rng.nextInt(3, 9)
                     val c = rng.nextInt(2, 6)
@@ -590,7 +879,11 @@ object PracticeAndPromptGenerator {
                             "Tersisa integral konstanta $c pada panjang interval ($a - (-$a)) = ${2 * a}.",
                             "Hasil = $c * ${2 * a} = $ans."
                         ),
-                        oralEnglishHint = "Since ${k}x^3 is an odd function over a symmetric interval [-$a, $a], its integral vanishes, leaving only the constant term integrated over length ${2 * a}."
+                        oralEnglishHint = "Since ${k}x^3 is an odd function over a symmetric interval [-$a, $a], its integral vanishes, leaving only the constant term integrated over length ${2 * a}.",
+                        examTag = "MEXT Math B · GKS-U UNIST",
+                        trapDiagnostics = listOf(
+                            (a * c).toDouble() to "Panjang interval dari -$a ke $a adalah ${2 * a} (bukan $a)! Kamu lupa menggandakan integral konstanta pada [-$a, $a]."
+                        )
                     )
                 }
             }
@@ -688,10 +981,14 @@ object PracticeAndPromptGenerator {
                     expectedNumericAnswer = ans.toDouble(),
                     solutionSteps = listOf(
                         "Cek konvergensi: |r| = |-1/2| = 0.5 < 1 sehingga deret konvergen.",
-                        "Jebakan umum: penyebut adalah 1 - (-1/2) = 3/2, BUKAN 1 - 1/2.",
+                        "Penyebut adalah 1 - (-1/2) = 3/2, BUKAN 1 - 1/2.",
                         "S_inf = a / (1 - r) = $a / (3/2) = $ans."
                     ),
-                    oralEnglishHint = "Because |r| = 1/2 < 1, the series converges to a/(1 - r). Watch the double negative: 1 - (-1/2) = 3/2."
+                    oralEnglishHint = "Because |r| = 1/2 < 1, the series converges to a/(1 - r). Watch the double negative: 1 - (-1/2) = 3/2.",
+                    examTag = "MEXT Math B · GKS-U POSTECH",
+                    trapDiagnostics = listOf(
+                        (2 * a).toDouble() to "Terjebak tanda ganda pada 1 - r! Karena r = -1/2, maka 1 - (-1/2) = 3/2 (bukan 1/2)."
+                    )
                 )
             }
         }
@@ -806,23 +1103,56 @@ object PracticeAndPromptGenerator {
                 )
             }
             2 -> {
-                val a = rng.nextInt(1, 6)
-                val b = rng.nextInt(1, 5)
-                val c = rng.nextInt(1, 5)
-                val d = rng.nextInt(2, 7)
-                val det = a * d - b * c
-                PracticeProblem(
-                    id = "mat2_det_${a}_${b}_${c}_$d",
-                    nodeId = nodeId,
-                    topicLabel = "Matriks · Lv 2 Determinan 2x2",
-                    question = "Hitung determinan matriks A = [[$a, $b], [$c, $d]].",
-                    expectedNumericAnswer = det.toDouble(),
-                    solutionSteps = listOf(
-                        "det(A) = ad - bc = ($a)($d) - ($b)($c) = $det.",
-                        "Matriks punya invers jika dan hanya jika det(A) != 0."
-                    ),
-                    oralEnglishHint = "The determinant of a 2x2 matrix is ad - bc."
-                )
+                if (rng.nextInt(2) == 0) {
+                    val a = rng.nextInt(1, 6)
+                    val b = rng.nextInt(1, 5)
+                    val c = rng.nextInt(1, 5)
+                    val d = rng.nextInt(2, 7)
+                    val det = a * d - b * c
+                    PracticeProblem(
+                        id = "mat2_det_${a}_${b}_${c}_$d",
+                        nodeId = nodeId,
+                        topicLabel = "Matriks · Lv 2 Determinan 2x2",
+                        question = "Hitung determinan matriks A = [[$a, $b], [$c, $d]].",
+                        expectedNumericAnswer = det.toDouble(),
+                        solutionSteps = listOf(
+                            "det(A) = ad - bc = ($a)($d) - ($b)($c) = $det.",
+                            "Matriks punya invers jika dan hanya jika det(A) != 0."
+                        ),
+                        oralEnglishHint = "The determinant of a 2x2 matrix is ad - bc.",
+                        examTag = "SH Debrecen CS · GKS-U UNIST",
+                        trapDiagnostics = listOf(
+                            (a * d + b * c).toDouble() to "Rumus determinan adalah ad - bc (DIKURANG, bukan ditambah +bc)."
+                        )
+                    )
+                } else {
+                    // Orthogonal vectors u . v = 0 (Robotics/CV staple)
+                    val m = rng.nextInt(2, 5)
+                    val u2 = rng.nextInt(2, 6)
+                    val v1 = rng.nextInt(2, 5)
+                    val u1 = m * v1
+                    val kAns = -(u1 * v1) / u2.toDouble()
+                    // Pick u2 dividing u1*v1 cleanly
+                    val u1Clean = u2 * m
+                    val kClean = -(u1Clean * v1) / u2
+                    PracticeProblem(
+                        id = "mat2_orth_${u1Clean}_${u2}_$v1",
+                        nodeId = nodeId,
+                        topicLabel = "Vektor · Lv 2 Vektor Tegak Lurus (Ortogonal)",
+                        question = "Tentukan nilai k agar vektor u = ($u1Clean, $u2) dan v = ($v1, k) saling TEGAK LURUS (ortogonal).",
+                        expectedNumericAnswer = kClean.toDouble(),
+                        solutionSteps = listOf(
+                            "Syarat dua vektor tegak lurus: dot product u . v = 0.",
+                            "($u1Clean)($v1) + ($u2)(k) = 0 -> ${u2}k = -${u1Clean * v1}.",
+                            "k = $kClean."
+                        ),
+                        oralEnglishHint = "Two vectors are orthogonal precisely when their dot product equals zero: u1*v1 + u2*k = 0.",
+                        examTag = "SH Debrecen CS · Robotics CV",
+                        trapDiagnostics = listOf(
+                            (-kClean).toDouble() to "Tanda minus terbalik saat memindahkan ${u1Clean * v1} ke ruas kanan!"
+                        )
+                    )
+                }
             }
             3 -> {
                 // Tricky: Singular matrix parameter trap (det = 0)
@@ -842,7 +1172,8 @@ object PracticeAndPromptGenerator {
                         "det(A) = ($a)($d) - (k)($c) = 0 -> ${c}k = ${a * d}.",
                         "k = ${a * d} / $c = $k."
                     ),
-                    oralEnglishHint = "A matrix is singular (non-invertible) precisely when its determinant equals zero: ad - kc = 0."
+                    oralEnglishHint = "A matrix is singular (non-invertible) precisely when its determinant equals zero: ad - kc = 0.",
+                    examTag = "SH Debrecen CS · MEXT Math B"
                 )
             }
             else -> {
@@ -854,14 +1185,18 @@ object PracticeAndPromptGenerator {
                     id = "mat4_scale_${s}_$detA",
                     nodeId = nodeId,
                     topicLabel = "Matriks · Lv 4 Master (Sifat det(cA))",
-                    question = "Diketahui A adalah matriks 2x2 dengan det(A) = $detA. Berapakah nilai det(${s}A)? (Ingat dimensi n=2!)",
+                    question = "Diketahui A adalah matriks 2x2 dengan det(A) = $detA. Berapakah nilai det(${s}A)?",
                     expectedNumericAnswer = ans.toDouble(),
                     solutionSteps = listOf(
                         "Untuk matriks n x n, setiap baris dikali skalar $s sehingga det(${s}A) = ${s}^n * det(A).",
-                        "Jebakan umum: menulis $s * det(A) padahal untuk 2x2 faktor skalanya adalah ${s}^2 = ${s * s}.",
+                        "Karena matriks 2x2 (n = 2), faktor skalanya adalah ${s}^2 = ${s * s}.",
                         "det(${s}A) = ${s * s} * $detA = $ans."
                     ),
-                    oralEnglishHint = "Scaling an n-by-n matrix by c multiplies its determinant by c^n, so for a 2x2 matrix det(${s}A) = ${s}^2 * det(A)."
+                    oralEnglishHint = "Scaling an n-by-n matrix by c multiplies its determinant by c^n, so for a 2x2 matrix det(${s}A) = ${s}^2 * det(A).",
+                    examTag = "MEXT Math B · GKS-U POSTECH",
+                    trapDiagnostics = listOf(
+                        (s * detA).toDouble() to "Jebakan dimensi matriks! Untuk matriks 2x2, det(${s}A) = ${s}^2 * det(A), BUKAN ${s} * det(A)."
+                    )
                 )
             }
         }
@@ -898,7 +1233,35 @@ object PracticeAndPromptGenerator {
             expectedNumericAnswer = null,
             acceptedTextAnswers = pick.second,
             solutionSteps = listOf(pick.third),
-            oralEnglishHint = pick.third
+            oralEnglishHint = when (level) {
+                1 -> "The contrapositive of P implies Q flips and negates both parts: if not Q, then not P."
+                2 -> "To negate a universal statement 'for all x, f(x) > 0', switch to 'there exists x' and negate the inequality to f(x) <= 0."
+                3 -> "By De Morgan's Law, the negation of 'P and Q' flips the conjunction into a disjunction: 'not P or not Q'."
+                else -> "In a true implication P implies Q, P is a sufficient condition for Q, while Q is a necessary condition for P."
+            },
+            hints = when (level) {
+                1 -> listOf(
+                    "Konsep Kontraposisi: Implikasi P -> Q selalu ekuivalen dengan membalik posisi P dan Q sekaligus menegasi keduanya.",
+                    "Identifikasi P = 'sistem stabil' dan Q = 'error menuju nol'. Mulailah dari negasi Q terlebih dahulu.",
+                    "Cek bentuk akhir: gunakan format 'Jika [negasi Q], maka [negasi P]' atau simbol '~Q -> ~P'."
+                )
+                2 -> listOf(
+                    "Konsep Kuantor: Negasi dari kuantor universal ('Untuk semua') berubah menjadi kuantor eksistensial ('Terdapat / Ada').",
+                    "Selain mengubah kuantor, predikat ketaksamaan '> 0' juga WAJIB ikut dinegasikan.",
+                    "Cek jebakan: negasi dari '>' BUKAN '<', melainkan '<=' (kurang dari atau sama dengan)."
+                )
+                3 -> listOf(
+                    "Konsep De Morgan: Negasi menembus tanda kurung dan membalik penghubung logika di dalamnya.",
+                    "Penghubung 'DAN' berubah menjadi 'ATAU', dan masing-masing pernyataan P serta Q dinegasikan.",
+                    "Cek jebakan: jangan tetap menulis kata 'DAN'; jawab dengan '~P atau ~Q' atau kalimat setara."
+                )
+                else -> listOf(
+                    "Konsep Implikasi: Jika P -> Q benar, terjadinya P sudah menjamin Q pasti terjadi.",
+                    "Bedakan dua arah: kondisi yang menjamin akibat disebut 'syarat cukup', sedangkan akibat yang wajib ada disebut 'syarat perlu'.",
+                    "Cek ulang posisi P pada panah P -> Q (P berada di ruas kiri panah)."
+                )
+            },
+            examTag = "SH Debrecen CS · Discrete Logic"
         )
     }
 
@@ -941,42 +1304,73 @@ object PracticeAndPromptGenerator {
                 }
             }
             2 -> {
-                if (rng.nextInt(2) == 0) {
-                    val m = rng.nextInt(2, 9)
-                    val fDrive = rng.nextInt(20, 45)
-                    val fFriction = rng.nextInt(4, 14)
-                    val netF = fDrive - fFriction
-                    val accel = netF.toDouble() / m.toDouble()
-                    PracticeProblem(
-                        id = "phys2_newt_${m}_${fDrive}_$fFriction",
-                        nodeId = nodeId,
-                        topicLabel = "Fisika · Lv 2 Hukum Newton II",
-                        question = "Motor mendorong rover bermassa $m kg dengan gaya $fDrive N melawan gaya gesek $fFriction N. Hitung percepatan rover (m/s^2).",
-                        expectedNumericAnswer = accel,
-                        solutionSteps = listOf(
-                            "Hitung gaya resultan: F_net = F_dorong - F_gesek = $fDrive - $fFriction = $netF N.",
-                            "Terapkan Hukum Newton II: a = F_net / m = $netF / $m = ${"%.2f".format(accel)} m/s^2."
-                        ),
-                        oralEnglishHint = "Subtract friction from the driving force to find net force, then divide by mass."
-                    )
-                } else {
-                    val kp = rng.nextInt(2, 7)
-                    val setpoint = rng.nextInt(15, 35)
-                    val measured = rng.nextInt(5, setpoint - 2)
-                    val err = setpoint - measured
-                    val u = kp * err
-                    PracticeProblem(
-                        id = "phys2_pid_${kp}_${setpoint}_$measured",
-                        nodeId = nodeId,
-                        topicLabel = "Kontrol · Lv 2 Aksi Proporsional (PID)",
-                        question = "Kontroler PID dengan gain Kp = $kp menjaga sudut drone di setpoint $setpoint derajat, sedangkan sensor IMU membaca $measured derajat. Berapakah sinyal kontrol proporsional u_P?",
-                        expectedNumericAnswer = u.toDouble(),
-                        solutionSteps = listOf(
-                            "Hitung error sudut: e(t) = setpoint - measured = $setpoint - $measured = $err.",
-                            "u_P = Kp * e(t) = $kp * $err = $u."
-                        ),
-                        oralEnglishHint = "Multiply the tracking error (setpoint minus measurement) by the proportional gain Kp."
-                    )
+                when (rng.nextInt(3)) {
+                    0 -> {
+                        val m = rng.nextInt(2, 9)
+                        val fDrive = rng.nextInt(20, 45)
+                        val fFriction = rng.nextInt(4, 14)
+                        val netF = fDrive - fFriction
+                        val accel = netF.toDouble() / m.toDouble()
+                        PracticeProblem(
+                            id = "phys2_newt_${m}_${fDrive}_$fFriction",
+                            nodeId = nodeId,
+                            topicLabel = "Fisika · Lv 2 Hukum Newton II",
+                            question = "Motor mendorong rover bermassa $m kg dengan gaya $fDrive N melawan gaya gesek $fFriction N. Hitung percepatan rover (m/s^2).",
+                            expectedNumericAnswer = accel,
+                            solutionSteps = listOf(
+                                "Hitung gaya resultan: F_net = F_dorong - F_gesek = $fDrive - $fFriction = $netF N.",
+                                "Terapkan Hukum Newton II: a = F_net / m = $netF / $m = ${"%.2f".format(accel)} m/s^2."
+                            ),
+                            oralEnglishHint = "Subtract friction from the driving force to find net force, then divide by mass.",
+                            examTag = "MEXT Physics · GKS-U Engineering",
+                            trapDiagnostics = listOf(
+                                (fDrive.toDouble() / m.toDouble()) to "Kamu lupa mengurangi gaya gesek $fFriction N sebelum membagi dengan massa!"
+                            )
+                        )
+                    }
+                    1 -> {
+                        val kp = rng.nextInt(2, 7)
+                        val setpoint = rng.nextInt(15, 35)
+                        val measured = rng.nextInt(5, setpoint - 2)
+                        val err = setpoint - measured
+                        val u = kp * err
+                        PracticeProblem(
+                            id = "phys2_pid_${kp}_${setpoint}_$measured",
+                            nodeId = nodeId,
+                            topicLabel = "Kontrol · Lv 2 Aksi Proporsional (PID)",
+                            question = "Kontroler PID dengan gain Kp = $kp menjaga sudut drone di setpoint $setpoint derajat, sedangkan sensor IMU membaca $measured derajat. Berapakah sinyal kontrol proporsional u_P?",
+                            expectedNumericAnswer = u.toDouble(),
+                            solutionSteps = listOf(
+                                "Hitung error sudut: e(t) = setpoint - measured = $setpoint - $measured = $err.",
+                                "u_P = Kp * e(t) = $kp * $err = $u."
+                            ),
+                            oralEnglishHint = "Multiply the tracking error (setpoint minus measurement) by the proportional gain Kp.",
+                            examTag = "Robotics Control · GKS-U UNIST"
+                        )
+                    }
+                    else -> {
+                        // Ohm's Law & Electrical Power P = V^2 / R (MEXT Physics / EE foundation)
+                        val r = listOf(4, 6, 8, 12)[rng.nextInt(4)]
+                        val iAmp = rng.nextInt(2, 5)
+                        val vVolt = iAmp * r
+                        val power = vVolt * iAmp
+                        PracticeProblem(
+                            id = "phys2_pwr_${vVolt}_$r",
+                            nodeId = nodeId,
+                            topicLabel = "Fisika Listrik · Lv 2 Daya & Hukum Ohm",
+                            question = "Sebuah aktuator dengan hambatan R = $r Ohm dihubungkan ke sumber tegangan V = $vVolt Volt. Berapa daya listrik yang diserap (Watt)?",
+                            expectedNumericAnswer = power.toDouble(),
+                            solutionSteps = listOf(
+                                "Arus listrik I = V / R = $vVolt / $r = $iAmp Ampere.",
+                                "Daya listrik P = V * I = V^2 / R = $vVolt * $iAmp = $power Watt."
+                            ),
+                            oralEnglishHint = "Compute current I = V/R, then multiply by voltage using P = V*I (or directly V^2/R).",
+                            examTag = "MEXT Physics · EE Robotics",
+                            trapDiagnostics = listOf(
+                                iAmp.toDouble() to "Nilai $iAmp adalah arus listrik I (Ampere), bukan daya P! Kalikan lagi dengan tegangan V = $vVolt."
+                            )
+                        )
+                    }
                 }
             }
             3 -> {
@@ -989,18 +1383,22 @@ object PracticeAndPromptGenerator {
                     val v1Kmh = (v1ms * 3.6).toInt()
                     val t = 5
                     val ans = deltaMs.toDouble() / t.toDouble()
+                    val noConvTrap = (v1Kmh - v0Kmh).toDouble() / t.toDouble()
                     PracticeProblem(
                         id = "phys3_unit_${v0Kmh}_$v1Kmh",
                         nodeId = nodeId,
                         topicLabel = "Fisika · Lv 3 Tricky (Konversi Satuan SI)",
-                        question = "Mobil otonom mempercepat dari $v0Kmh km/jam menjadi $v1Kmh km/jam dalam $t detik. Hitung percepatannya dalam m/s^2! (Konversi satuan dulu!)",
+                        question = "Mobil otonom mempercepat dari $v0Kmh km/jam menjadi $v1Kmh km/jam dalam $t detik. Hitung percepatannya dalam m/s^2.",
                         expectedNumericAnswer = ans,
                         solutionSteps = listOf(
-                            "Jebakan umum: langsung membagi selisih km/jam tanpa mengubah ke m/s (bagi 3.6).",
-                            "v0 = $v0Kmh / 3.6 = $v0ms m/s; v1 = $v1Kmh / 3.6 = $v1ms m/s.",
+                            "Konversi kecepatan ke satuan SI (m/s) dengan membagi 3.6: v0 = $v0ms m/s, v1 = $v1ms m/s.",
                             "a = ($v1ms - $v0ms) / $t = $ans m/s^2."
                         ),
-                        oralEnglishHint = "Convert both velocities from km/h to m/s by dividing by 3.6 before dividing the change in velocity by time."
+                        oralEnglishHint = "Convert both velocities from km/h to m/s by dividing by 3.6 before dividing the change in velocity by time.",
+                        examTag = "MEXT Physics · GKS-U POSTECH",
+                        trapDiagnostics = listOf(
+                            noConvTrap to "Terjebak konversi satuan! Kamu membagi selisih km/jam langsung dengan detik tanpa mengubah km/jam -> m/s (bagi 3.6)."
+                        )
                     )
                 } else {
                     // Tricky: Parallel resistors (1/R_eq = 1/R1 + 1/R2)
@@ -1013,10 +1411,14 @@ object PracticeAndPromptGenerator {
                         question = "Dua resistor $r1 Ohm dan $r2 Ohm dirangkai PARALEL pada papan sensor. Berapa hambatan pengganti totalnya (Ohm)?",
                         expectedNumericAnswer = req.toDouble(),
                         solutionSteps = listOf(
-                            "Jebakan umum: menjumlahkan $r1 + $r2 (itu rumus seri!).",
-                            "Untuk paralel: R_eq = (R1 * R2) / (R1 + R2) = (${r1 * r2}) / (${r1 + r2}) = $req Ohm."
+                            "Untuk rangkaian paralel: 1/R_eq = 1/R1 + 1/R2, atau R_eq = (R1 * R2) / (R1 + R2).",
+                            "R_eq = (${r1 * r2}) / (${r1 + r2}) = $req Ohm."
                         ),
-                        oralEnglishHint = "For two parallel resistors, compute the product divided by the sum: (R1 * R2)/(R1 + R2)."
+                        oralEnglishHint = "For two parallel resistors, compute the product divided by the sum: (R1 * R2)/(R1 + R2).",
+                        examTag = "MEXT Physics · EE Robotics",
+                        trapDiagnostics = listOf(
+                            (r1 + r2).toDouble() to "Jebakan rangkaian seri! Menjumlahkan $r1 + $r2 adalah rumus SERI; untuk PARALEL pakai (R1*R2)/(R1+R2)."
+                        )
                     )
                 }
             }

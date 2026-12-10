@@ -100,6 +100,7 @@ private fun LockInRoot(vm: MainViewModel = koinViewModel()) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by vm.uiState.collectAsState()
     val scratchpadReq by vm.scratchpadRequest.collectAsState()
+    val aiCoachState by vm.aiCoachState.collectAsState()
     val showDiagnostic by vm.showDiagnostic.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var openBlockerDirectly by rememberSaveable { mutableIntStateOf(0) }
@@ -263,11 +264,26 @@ private fun LockInRoot(vm: MainViewModel = koinViewModel()) {
             }
         }
 
-        scratchpadReq?.let { (prompt, onDone) ->
+        scratchpadReq?.let { req ->
             ScratchpadCanvasDialog(
-                problemPrompt = prompt,
+                problemPrompt = req.prompt,
+                problemKey = req.problemKey,
+                expectedAnswer = req.expectedAnswer,
+                solutionSteps = req.solutionSteps,
+                aiCoachState = aiCoachState,
+                hasAiKey = state.settings.geminiApiKey.isNotBlank(),
+                onRequestAiAudit = { res ->
+                    vm.runAiCanvasAudit(
+                        problemPrompt = req.prompt,
+                        expectedAnswer = req.expectedAnswer,
+                        solutionSteps = req.solutionSteps,
+                        userAnswer = res.candidateAnswer.orEmpty(),
+                        ocrText = res.recognizedText,
+                        pngBytes = res.renderedPngBytes
+                    )
+                },
                 onDismiss = { vm.closeScratchpad() },
-                onAnalysisComplete = onDone
+                onAnalysisComplete = req.onComplete
             )
         }
 

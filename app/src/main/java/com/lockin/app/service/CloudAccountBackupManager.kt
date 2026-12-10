@@ -61,7 +61,8 @@ class CloudAccountBackupManager(
             schemaVersion = 6,
             exportedAtEpoch = System.currentTimeMillis(),
             accountEmail = currentSettings.googleEmail,
-            settings = currentSettings,
+            // Never export private API keys into portable JSON backups
+            settings = currentSettings.copy(geminiApiKey = ""),
             scholarships = db.scholarshipDao().getAllOnce(),
             documents = db.documentDao().getAllOnce(),
             achievements = db.achievementDao().getAllOnce(),
@@ -115,8 +116,10 @@ class CloudAccountBackupManager(
         val totalRecords = countRecords(bundle)
         val now = System.currentTimeMillis()
         val note = "Dipulihkan $totalRecords item"
+        val existingGeminiKey = runCatching { prefs.getCurrentSettings().geminiApiKey }.getOrDefault("")
         prefs.restoreSettings(
             bundle.settings.copy(
+                geminiApiKey = bundle.settings.geminiApiKey.ifBlank { existingGeminiKey },
                 lastBackupEpoch = now,
                 lastBackupNote = note
             )

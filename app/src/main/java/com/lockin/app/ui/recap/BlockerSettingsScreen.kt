@@ -53,7 +53,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lockin.app.R
 import com.lockin.app.domain.AppBlockerRuleEvaluator
+import com.lockin.app.domain.WibTimeConverter
 import com.lockin.app.ui.MainUiState
+import java.time.ZonedDateTime
 import com.lockin.app.ui.MainViewModel
 import com.lockin.app.ui.components.BentoTile
 import com.lockin.app.ui.components.LiquidGlassButton
@@ -135,6 +137,57 @@ fun BlockerSettingsScreen(
                 }
                 LiquidGlassButton(onClick = { vm.triggerPushReminderTest() }, compact = true) {
                     Text("Tes Notif", style = MaterialTheme.typography.labelSmall, color = LockInColors.Ink)
+                }
+            }
+        }
+
+        // Live Blocker Status Diagnostic Card (explains EXACTLY why apps are free or locked right now)
+        item {
+            val wibNow = remember(System.currentTimeMillis() / 30_000L) {
+                ZonedDateTime.now(WibTimeConverter.WIB_ZONE)
+            }
+            val activeBlock = remember(state.schedules, wibNow) {
+                AppBlockerRuleEvaluator.findActiveStudyBlock(state.schedules, wibNow)
+            }
+            val scheduleLockOn = state.settings.blockDuringSchedule && activeBlock != null
+            val manualLockOn = state.settings.focusShieldManualOn
+            val timerLockOn = state.timer.isRunning && state.timer.blockApps
+            val quotaLockOn = state.settings.enforceDailyQuota
+            val anyHardLock = scheduleLockOn || manualLockOn || timerLockOn
+            val lockReasonText = when {
+                manualLockOn -> "Kunci Manual sedang AKTIF (mengunci sosmed meski di luar jam belajar)."
+                timerLockOn -> "Sesi Fokus saat ini mengaktifkan opsi Kunci Sosmed."
+                scheduleLockOn -> "Sedang dalam Jam Belajar terjadwal: ${activeBlock?.title}."
+                quotaLockOn -> "Di luar jam belajar, tetapi Pembatasan Kuota Harian aktif."
+                else -> "BEBAS. Di luar jam belajar, seluruh aplikasi sosmed & game terbuka normal."
+            }
+            BentoTile(accentGlow = if (anyHardLock) LockInColors.Accent else LockInColors.Good) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Status Kunci Saat Ini", style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
+                        StatusPill(
+                            text = if (anyHardLock) "TERKUNCI" else "BEBAS",
+                            fg = if (anyHardLock) LockInColors.AccentHi else LockInColors.Good,
+                            bg = if (anyHardLock) LockInColors.AccentBg else LockInColors.GoodBg
+                        )
+                    }
+                    Text(lockReasonText, style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
+                    if (manualLockOn || timerLockOn) {
+                        LiquidGlassButton(
+                            onClick = {
+                                if (manualLockOn) vm.toggleManualShield(false)
+                                if (timerLockOn) vm.stopTimer()
+                            },
+                            compact = true,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Matikan Kunci Manual / Sesi Sekarang", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         }
@@ -282,7 +335,7 @@ fun BlockerSettingsScreen(
             val isPermWhitelist = app.packageName in AppBlockerRuleEvaluator.PERMANENT_WHITELIST
             val rule = rulesByPkg[app.packageName]
             val isBlocked = !isPermWhitelist && (rule?.isBlocked ?: (app.packageName in AppBlockerRuleEvaluator.DEFAULT_BLOCKED_SOCIAL_PACKAGES))
-            val quota = rule?.dailyLimitMinutes ?: 15
+            val quota = (rule?.dailyLimitMinutes ?: 15).coerceIn(5, 120)
             var sliderQuota by remember(app.packageName, quota) { mutableFloatStateOf(quota.toFloat()) }
             val appIcon = remember(app.packageName) { loadAppBitmap(context.packageManager, app.packageName) }
 
@@ -317,11 +370,11 @@ fun BlockerSettingsScreen(
                         Spacer(Modifier.height(4.dp))
                         Text("Kuota harian: ${sliderQuota.toInt()} menit", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
                         Slider(
-                            value = sliderQuota,
-                            onValueChange = { sliderQuota = it },
-                            onValueChangeFinished = { vm.updateAppDailyLimit(rule, sliderQuota.toInt()) },
-                            valueRange = 0f..60f,
-                            steps = 11,
+                            value = sliderQuota.coerceIn(5f, 120f),
+                            onValueChange = { sliderQuota = it.coerceIn(5f, 120f) },
+                            onValueChangeFinished = { vm.updateAppDailyLimit(rule, sliderQuota.toInt().coerceIn(5, 120)) },
+                            valueRange = 5f..120f,
+                            steps = 22,
                             colors = warmSageSliderColors()
                         )
                     }

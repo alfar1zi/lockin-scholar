@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +70,7 @@ import com.lockin.app.domain.AppBlockerRuleEvaluator
 import com.lockin.app.domain.LearnerConfidence
 import com.lockin.app.domain.MasteryLevel
 import com.lockin.app.domain.PracticeAndPromptGenerator
+import com.lockin.app.domain.PracticeProblem
 import com.lockin.app.domain.WibTimeConverter
 import com.lockin.app.ui.MainUiState
 import com.lockin.app.ui.MainViewModel
@@ -120,6 +123,8 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     val oralMeter by vm.oralMeterFlow.collectAsState()
     val lastPracticeEval by vm.lastPracticeEval.collectAsState()
     val lastLevelUpEvent by vm.lastLevelUpEvent.collectAsState()
+    val aiCoachState by vm.aiCoachState.collectAsState()
+    val hasAiKey = state.settings.geminiApiKey.isNotBlank()
     val bktById = remember(state.adaptivePlan.skillStates) {
         state.adaptivePlan.skillStates.associateBy { it.nodeId }
     }
@@ -194,18 +199,33 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     }
     var quizStartedAtMs by remember(currentQuiz.id, quizNonce) { mutableLongStateOf(System.currentTimeMillis()) }
     var elapsedQuizSec by remember(currentQuiz.id, quizNonce) { mutableIntStateOf(0) }
-    var quizAnswerInput by remember { mutableStateOf("") }
+    var quizAnswerInput by remember(currentQuiz.id, quizNonce) { mutableStateOf("") }
     var showSolutionSheet by remember { mutableStateOf(false) }
     var showHintSheet by remember { mutableStateOf(false) }
     var showQuizTopicSheet by remember { mutableStateOf(false) }
+    var showWritingResetDialog by remember { mutableStateOf(false) }
+    var reviewedQuiz by remember { mutableStateOf<PracticeProblem?>(null) }
+    var hasSubmittedCurrentQuiz by remember(currentQuiz.id, quizNonce) { mutableStateOf(false) }
     var lastAnswerCorrect by remember(currentQuiz.id, quizNonce) { mutableStateOf<Boolean?>(null) }
     var quizConfidence by remember(currentQuiz.id, quizNonce) { mutableStateOf(LearnerConfidence.CONFIDENT) }
-    var hintLevel by remember(currentQuiz.id, quizNonce) {
-        mutableIntStateOf(
-            if (isBeginnerStage || activeQuizSkill?.remedialModeActive == true || activeQuizSkill?.needsConceptIntro == true || effectiveQuizLevel == 1) 1 else 0
-        )
-    }
+    // Hint counter ALWAYS starts cleanly at 0/3 for every new, reset, or changed problem!
+    var hintLevel by remember(currentQuiz.id, quizNonce) { mutableIntStateOf(0) }
     var lastCanvasResult by remember(currentQuiz.id, quizNonce) { mutableStateOf<ScratchpadAnalysisResult?>(null) }
+    var lastSubmittedSpeakingTx by remember { mutableStateOf("") }
+
+    fun advanceToFreshQuiz(nextNodeId: String? = null, nextLevel: Int? = null) {
+        if (nextNodeId != null) quizNodeId = nextNodeId
+        if (nextLevel != null) selectedQuizLevel = nextLevel
+        quizNonce++
+        quizAnswerInput = ""
+        lastAnswerCorrect = null
+        hasSubmittedCurrentQuiz = false
+        reviewedQuiz = null
+        hintLevel = 0
+        lastCanvasResult = null
+        vm.clearLevelUpEvent()
+        vm.clearAiCoach()
+    }
 
     // Apply incoming deep-link navigation requests from Today or Mastery
     LaunchedEffect(focusNavReq?.nonce) {
@@ -217,9 +237,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
             if (req.subTab == 2) {
                 val targetSkill = bktById[req.nodeId]
                 if (targetSkill == null || targetSkill.prerequisitesMet) {
-                    quizNodeId = req.nodeId
-                    selectedQuizLevel = 0
-                    quizNonce++
+                    advanceToFreshQuiz(nextNodeId = req.nodeId, nextLevel = 0)
                 } else {
                     vm.notifyMessage("Topik masih terkunci. ${targetSkill.nextLevelRequirementText}.")
                 }
@@ -499,10 +517,12 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                     2 -> "LONG_BREAK"
                                     else -> if (selectedMinutes == 15) "ORAL_MATH" else "DEEP_WORK"
                                 }
+                                // Only latch session-level block when user EXPLICITLY enabled extra-session lock outside a schedule.
+                                // Inside a schedule, SCHEDULE_ACTIVE already locks and automatically releases when schedule ends.
                                 val shouldLockApps = if (pomodoroPhaseIdx != 0) {
                                     false
                                 } else {
-                                    inScheduledBlock || lockSocialsExtraSession
+                                    !inScheduledBlock && lockSocialsExtraSession
                                 }
                                 vm.startFocusSession(
                                     title = title,
@@ -512,6 +532,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                     minutes = idleMinutes,
                                     blockApps = shouldLockApps
                                 )
+                                lockSocialsExtraSession = false
                             },
                             modifier = Modifier.fillMaxWidth().height(52.dp)
                         ) {
@@ -538,7 +559,10 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 Text(if (timer.isPaused) "Lanjut" else "Jeda", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
                             }
                             LiquidGlassButton(
-                                onClick = { vm.stopTimer() },
+                                onClick = {
+                                    vm.stopTimer()
+                                    lockSocialsExtraSession = false
+                                },
                                 modifier = Modifier.weight(1f).height(50.dp),
                                 tint = LockInColors.Urgent
                             ) {
@@ -689,6 +713,8 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                         1 -> "IELTS_SPEAKING"
                                         else -> "INTERVIEW"
                                     }
+                                    lastSubmittedSpeakingTx = transcriptState.finalTranscript.trim()
+                                    vm.clearAiCoach()
                                     vm.stopAndSaveOralRecording(
                                         promptTitle = activeOralPromptText,
                                         promptType = type,
@@ -734,9 +760,15 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                         IosSectionLabel("Riwayat Rekaman (${state.oralRecordings.size})")
                         IosInsetGroup {
                             state.oralRecordings.take(8).forEachIndexed { idx, rec ->
+                                val ratingId = when (rec.selfRating) {
+                                    "SMOOTH" -> "Lancar"
+                                    "PAUSED_5S" -> "Jeda >5d"
+                                    "NEEDS_POLISH" -> "Perlu Poles"
+                                    else -> rec.selfRating
+                                }
                                 IosDisclosureRow(
                                     title = rec.promptTitle,
-                                    subtitle = "${rec.durationSeconds}d · ${rec.selfRating}",
+                                    subtitle = "${rec.durationSeconds}d · $ratingId",
                                     value = if (rec.filePath.isNotBlank()) "Putar" else "Kalibrasi",
                                     valueColor = LockInColors.Accent,
                                     leadingDotColor = if (rec.selfRating == "SMOOTH") LockInColors.Good else LockInColors.Amber,
@@ -795,11 +827,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                         )
                                         .clickable {
                                             if (isUnlocked) {
-                                                selectedQuizLevel = lvl.level
-                                                quizNonce++
-                                                quizAnswerInput = ""
-                                                lastAnswerCorrect = null
-                                                lastCanvasResult = null
+                                                advanceToFreshQuiz(nextLevel = lvl.level)
                                             } else {
                                                 vm.notifyMessage(
                                                     "Terkunci (${lvl.fullLabel}). ${activeQuizSkill?.nextLevelRequirementText ?: "Selesaikan level sebelumnya dulu."}"
@@ -838,7 +866,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 ) {
                                     Text(
                                         text = when {
-                                            sk.needsConceptIntro -> "Mode Fondasi Nol (Belum Pernah) · Hint 1 dibuka otomatis"
+                                            sk.needsConceptIntro -> "Mode Fondasi Nol (Belum Pernah) · Ketuk Hint kapan saja bila butuh panduan"
                                             sk.hasHiddenMisconception -> "Miskonsepsi terdeteksi · Cek tanda & rumus perlahan"
                                             sk.confidenceGapDetected -> "Confidence Gap · Latih 2 soal tanpa Hint biar makin pede"
                                             sk.remedialModeActive -> "Mode Remedial · Kuatkan pondasi dulu"
@@ -867,7 +895,14 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             }
                         }
 
-                        SubjectDotLabel(label = currentQuiz.topicLabel, dotColor = LockInColors.Accent)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SubjectDotLabel(label = currentQuiz.topicLabel, dotColor = LockInColors.Accent, modifier = Modifier.weight(1f))
+                            StatusPill(text = currentQuiz.examTag.substringBefore(" · "), fg = LockInColors.Muted, bg = LockInColors.SurfaceAlt)
+                        }
 
                         Text(currentQuiz.question, style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
 
@@ -876,12 +911,17 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 label = if (lastCanvasResult != null) "Coretan ✓" else "Coretan",
                                 active = lastCanvasResult != null,
                                 onClick = {
-                                    vm.openScratchpad(currentQuiz.question) { res -> lastCanvasResult = res }
+                                    vm.openScratchpad(
+                                        prompt = currentQuiz.question,
+                                        problemKey = currentQuiz.id,
+                                        expectedAnswer = currentQuiz.expectedNumericAnswer?.toString() ?: currentQuiz.acceptedTextAnswers.firstOrNull(),
+                                        solutionSteps = currentQuiz.solutionSteps
+                                    ) { res -> lastCanvasResult = res }
                                 }
                             )
                             if (currentQuiz.hints.isNotEmpty()) {
                                 QuietChip(
-                                    label = if (hintLevel == 0) "Hint" else "Hint $hintLevel/${currentQuiz.hints.size}",
+                                    label = "Hint $hintLevel/${currentQuiz.hints.size}",
                                     active = hintLevel > 0,
                                     hasDisclosure = true,
                                     onClick = {
@@ -893,22 +933,27 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             QuietChip(
                                 label = "Acak",
                                 active = false,
-                                onClick = {
-                                    quizNonce++
-                                    quizAnswerInput = ""
-                                    lastAnswerCorrect = null
-                                    hintLevel = if (isBeginnerStage) 1 else 0
-                                    lastCanvasResult = null
-                                }
+                                onClick = { advanceToFreshQuiz() }
                             )
                         }
 
-                        lastCanvasResult?.candidateAnswer?.takeIf { it.isNotBlank() }?.let { cand ->
-                            QuietChip(
-                                label = "Pakai hasil coretan: $cand",
-                                active = true,
-                                onClick = { quizAnswerInput = cand }
-                            )
+                        lastCanvasResult?.let { cr ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                cr.candidateAnswer?.takeIf { it.isNotBlank() }?.let { cand ->
+                                    QuietChip(
+                                        label = "Pakai hasil coretan: $cand",
+                                        active = true,
+                                        onClick = { quizAnswerInput = cand }
+                                    )
+                                }
+                                if (cr.stepAuditSummary.isNotBlank()) {
+                                    Text(
+                                        text = "Coretan: ${cr.stepAuditSummary}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LockInColors.AccentHi
+                                    )
+                                }
+                            }
                         }
 
                         OutlinedTextField(
@@ -924,6 +969,25 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp)
                         )
+
+                        // Quick Math & Logic Symbol Bar for clean mobile entry
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("-", "/", "^", "sqrt(", "~", "->", "<=").forEach { sym ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(LockInColors.SurfaceAlt)
+                                        .border(0.75.dp, LockInColors.Hairline, RoundedCornerShape(8.dp))
+                                        .clickable { quizAnswerInput += sym }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(sym, style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
 
                         // Calm 3-pill confidence / zero-clue selector so the engine detects "tahu tapi ga pede" & "no clue"
                         Row(
@@ -966,31 +1030,53 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
 
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             LiquidGlassButton(
-                                onClick = { showSolutionSheet = true },
-                                modifier = Modifier.weight(0.40f).height(48.dp)
+                                onClick = {
+                                    if (hasSubmittedCurrentQuiz) {
+                                        showSolutionSheet = true
+                                    } else {
+                                        if (hintLevel == 0) hintLevel = 1
+                                        showHintSheet = true
+                                    }
+                                },
+                                modifier = Modifier.weight(0.42f).height(48.dp)
                             ) {
-                                Text("Langkah", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = if (hasSubmittedCurrentQuiz) "Pembahasan" else "Konsep",
+                                    color = LockInColors.Ink,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                             LiquidGlassPrimaryButton(
                                 onClick = {
-                                    val dur = elapsedQuizSec.coerceAtLeast(1)
-                                    val ok = vm.submitPracticeAnswer(
-                                        problem = currentQuiz,
-                                        userAnswer = quizAnswerInput,
-                                        durationSeconds = dur,
-                                        canvasAnalysis = lastCanvasResult,
-                                        confidence = quizConfidence,
-                                        hintsUsed = hintLevel
-                                    )
-                                    lastAnswerCorrect = ok
-                                    if (ok) quizAnswerInput = ""
-                                    showSolutionSheet = true
+                                    if (hasSubmittedCurrentQuiz) {
+                                        advanceToFreshQuiz()
+                                    } else {
+                                        val dur = elapsedQuizSec.coerceAtLeast(1)
+                                        // Snapshot currentQuiz BEFORE submitting so level-up/remedial never swaps Pembahasan underneath!
+                                        reviewedQuiz = currentQuiz
+                                        hasSubmittedCurrentQuiz = true
+                                        vm.clearAiCoach()
+                                        val ok = vm.submitPracticeAnswer(
+                                            problem = currentQuiz,
+                                            userAnswer = quizAnswerInput,
+                                            durationSeconds = dur,
+                                            canvasAnalysis = lastCanvasResult,
+                                            confidence = quizConfidence,
+                                            hintsUsed = hintLevel
+                                        )
+                                        lastAnswerCorrect = ok
+                                        showSolutionSheet = true
+                                    }
                                 },
-                                enabled = quizAnswerInput.isNotBlank() || quizConfidence == LearnerConfidence.NO_CLUE,
-                                modifier = Modifier.weight(0.60f).height(48.dp)
+                                enabled = hasSubmittedCurrentQuiz || quizAnswerInput.isNotBlank() || quizConfidence == LearnerConfidence.NO_CLUE,
+                                modifier = Modifier.weight(0.58f).height(48.dp)
                             ) {
                                 Text(
-                                    text = if (quizConfidence == LearnerConfidence.NO_CLUE && quizAnswerInput.isBlank()) "Catat No Clue & Pelajari" else "Periksa",
+                                    text = when {
+                                        hasSubmittedCurrentQuiz -> "Soal Berikutnya"
+                                        quizConfidence == LearnerConfidence.NO_CLUE && quizAnswerInput.isBlank() -> "Catat No Clue & Pelajari"
+                                        else -> "Periksa"
+                                    },
                                     color = LockInColors.OnAccent,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -1010,7 +1096,10 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
             }
 
             item {
-                val isZero = state.weaknessReport.recommendedDifficulty == "ZERO_START"
+                val writingAttempts = remember(state.practiceAttempts) {
+                    state.practiceAttempts.filter { it.nodeId in setOf("eng_academic_writing", "eng_writing_academic") }
+                }
+                val isZero = writingAttempts.isEmpty()
                 val goalWords = if (isZero) activeWritingPrompt.starterWords else activeWritingPrompt.targetWords
                 val liveWords = remember(writingDraft) {
                     Regex("[a-zA-Z0-9']+").findAll(writingDraft.trim()).count()
@@ -1046,9 +1135,8 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 active = false,
                                 onClick = {
                                     writingPromptIdx = (writingPromptIdx + 1) % trackPrompts.size
-                                    writingDraft = ""
-                                    lastWritingEval = null
                                     writingStartedAtMs = System.currentTimeMillis()
+                                    vm.clearAiCoach()
                                 }
                             )
                         }
@@ -1062,11 +1150,22 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             shape = RoundedCornerShape(14.dp)
                         )
 
+                        if (liveWords in 1..9) {
+                            Text(
+                                text = "Tulis minimal 10 kata dulu agar analisis 8 sub-skill akurat.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LockInColors.Muted
+                            )
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             LiquidGlassButton(
                                 onClick = {
-                                    writingDraft = ""
-                                    lastWritingEval = null
+                                    if (writingDraft.isNotBlank()) {
+                                        showWritingResetDialog = true
+                                    } else {
+                                        lastWritingEval = null
+                                    }
                                 },
                                 modifier = Modifier.weight(0.35f).height(48.dp)
                             ) {
@@ -1075,11 +1174,12 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             LiquidGlassPrimaryButton(
                                 onClick = {
                                     val dur = ((System.currentTimeMillis() - writingStartedAtMs) / 1000L).toInt().coerceAtLeast(10)
+                                    vm.clearAiCoach()
                                     lastWritingEval = vm.submitAcademicWriting(activeWritingPrompt, writingDraft, dur)
                                     writingStartedAtMs = System.currentTimeMillis()
                                     showWritingAuditSheet = true
                                 },
-                                enabled = writingDraft.isNotBlank(),
+                                enabled = liveWords >= 10,
                                 modifier = Modifier.weight(0.65f).height(48.dp)
                             ) {
                                 Text("Periksa Tulisan", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
@@ -1209,7 +1309,10 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     // SHEET 3: Optional English ASR Transcript
     if (showAsrSheet) {
         CalmBottomSheet(
-            onDismissRequest = { showAsrSheet = false }
+            onDismissRequest = {
+                vm.stopEnglishTranscript()
+                showAsrSheet = false
+            }
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -1221,6 +1324,13 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = LockInColors.Muted
                 )
+                if (transcriptState.statusNote.isNotBlank()) {
+                    Text(
+                        text = transcriptState.statusNote,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (transcriptState.isListening) LockInColors.AccentHi else LockInColors.Muted
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     LiquidGlassPrimaryButton(
                         onClick = {
@@ -1342,6 +1452,43 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                         }
                     }
                 }
+                LiquidGlassButton(
+                    onClick = {
+                        vm.runAiSpeakingCritique(
+                            promptTitle = activeOralPromptText,
+                            transcript = lastSubmittedSpeakingTx.ifBlank { transcriptState.finalTranscript },
+                            audit = audit
+                        )
+                    },
+                    enabled = !aiCoachState.isLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PhosphorIcon(R.drawable.ic_sparkles, tint = LockInColors.AccentHi, size = 15.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            aiCoachState.isLoading && aiCoachState.activeContext == "SPEAKING" -> "Membedah Speaking (Gemini 2.5 Flash)..."
+                            hasAiKey -> "Bedah Diksi & Rewrite Band 7.5+ (AI Coach)"
+                            else -> "Aktifkan AI Coach di Recap untuk Bedah Diksi"
+                        },
+                        color = LockInColors.Ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (aiCoachState.activeContext == "SPEAKING") {
+                    aiCoachState.responseText?.takeIf { it.isNotBlank() }?.let { aiText ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LockInColors.AccentBg).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Bedah AI Coach (Gemini 2.5 Flash)", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.Bold)
+                            Text(aiText, style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                        }
+                    }
+                    aiCoachState.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = LockInColors.Urgent)
+                    }
+                }
                 Spacer(Modifier.height(20.dp))
             }
         }
@@ -1349,6 +1496,12 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
 
     // SHEET 5: Inspected Recording Detail
     inspectedRecording?.let { rec ->
+        val ratingLabel = when (rec.selfRating) {
+            "SMOOTH" -> "Lancar"
+            "PAUSED_5S" -> "Jeda >5d"
+            "NEEDS_POLISH" -> "Perlu Poles"
+            else -> rec.selfRating
+        }
         CalmBottomSheet(
             onDismissRequest = {
                 vm.stopOralPlayback()
@@ -1361,7 +1514,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill(rec.selfRating)
+                    StatusPill(ratingLabel)
                     Text("${rec.durationSeconds}d · Struk ${rec.structureScore} · F0 ${rec.pitchVarianceHz.toInt()}Hz", style = MaterialTheme.typography.labelMedium, color = LockInColors.Muted)
                 }
                 Text(rec.promptTitle, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
@@ -1405,20 +1558,29 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
         }
     }
 
-    // SHEET 6: Progressive 3-Level Hint Ladder
+    // SHEET 6: Progressive 3-Level Hint Ladder (Level-aware, zero answer leak, zero Oral English leak!)
     if (showHintSheet && currentQuiz.hints.isNotEmpty()) {
         CalmBottomSheet(
             onDismissRequest = { showHintSheet = false }
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Hint Bertahap", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
+                    Text("Panduan & Hint (${currentQuiz.levelLabel.substringBefore(" · ")})", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
                     StatusPill("$hintLevel / ${currentQuiz.hints.size}")
                 }
                 currentQuiz.hints.take(hintLevel.coerceAtLeast(1)).forEachIndexed { i, h ->
+                    val tierTitle = when (i) {
+                        0 -> "Hint 1 · Konsep & Rumus"
+                        1 -> "Hint 2 · Setup Langkah Pertama"
+                        else -> "Hint 3 · Cek Jebakan & Verifikasi"
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1426,7 +1588,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             .background(LockInColors.Bg)
                             .padding(12.dp)
                     ) {
-                        Text("Hint ${i + 1}", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
+                        Text(tierTitle, style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(2.dp))
                         Text(h, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
                     }
@@ -1436,7 +1598,68 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                         onClick = { hintLevel = (hintLevel + 1).coerceAtMost(currentQuiz.hints.size) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Buka Hint Berikutnya", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
+                        Text("Buka Hint ${hintLevel + 1} / ${currentQuiz.hints.size}", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                LiquidGlassButton(
+                    onClick = {
+                        vm.runAiSocraticHint(
+                            problem = currentQuiz,
+                            userDraft = quizAnswerInput,
+                            ocrText = lastCanvasResult?.recognizedText.orEmpty()
+                        )
+                    },
+                    enabled = !aiCoachState.isLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PhosphorIcon(R.drawable.ic_sparkles, tint = LockInColors.AccentHi, size = 15.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            aiCoachState.isLoading && aiCoachState.activeContext == "HINT" -> "Menyiapkan panduan Sokratik..."
+                            hasAiKey -> "Panduan Sokratik Personal (AI Coach)"
+                            else -> "Aktifkan AI Coach di Recap untuk Tutor Sokratik"
+                        },
+                        color = LockInColors.Ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (aiCoachState.activeContext == "HINT") {
+                    aiCoachState.responseText?.takeIf { it.isNotBlank() }?.let { aiText ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LockInColors.AccentBg).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Tutor Sokratik (Tanpa Bocor Jawaban)", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.Bold)
+                            Text(aiText, style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                        }
+                    }
+                    aiCoachState.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = LockInColors.Urgent)
+                    }
+                }
+                if (!hasSubmittedCurrentQuiz) {
+                    LiquidGlassButton(
+                        onClick = {
+                            val dur = elapsedQuizSec.coerceAtLeast(1)
+                            reviewedQuiz = currentQuiz
+                            hasSubmittedCurrentQuiz = true
+                            val ok = vm.submitPracticeAnswer(
+                                problem = currentQuiz,
+                                userAnswer = "",
+                                durationSeconds = dur,
+                                canvasAnalysis = lastCanvasResult,
+                                confidence = LearnerConfidence.NO_CLUE,
+                                hintsUsed = hintLevel
+                            )
+                            lastAnswerCorrect = ok
+                            showHintSheet = false
+                            showSolutionSheet = true
+                        },
+                        tint = LockInColors.Muted,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Menyerah & Buka Pembahasan Penuh", color = LockInColors.Muted, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Spacer(Modifier.height(20.dp))
@@ -1444,8 +1667,9 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
         }
     }
 
-    // SHEET 7: Quiz Solution & Next Drill
+    // SHEET 7: Quiz Solution & Next Drill (pinned to reviewedQuiz snapshot so level-up NEVER swaps pembahasan mid-read!)
     if (showSolutionSheet) {
+        val displayQuiz = reviewedQuiz ?: currentQuiz
         CalmBottomSheet(
             onDismissRequest = { showSolutionSheet = false }
         ) {
@@ -1474,6 +1698,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                         )
                     }
                 }
+                Text(displayQuiz.question, style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
                 lastLevelUpEvent?.let { evUp ->
                     Column(
                         modifier = Modifier
@@ -1489,13 +1714,8 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                         if (!evUp.unlockedNodeId.isNullOrBlank()) {
                             LiquidGlassPrimaryButton(
                                 onClick = {
-                                    quizNodeId = evUp.unlockedNodeId
-                                    selectedQuizLevel = if (evUp.unlockedNodeId == resolvedQuizNodeId) (evUp.unlockedLevel ?: 0) else 1
-                                    quizNonce++
-                                    quizAnswerInput = ""
-                                    lastAnswerCorrect = null
-                                    lastCanvasResult = null
-                                    vm.clearLevelUpEvent()
+                                    val nextLvl = if (evUp.unlockedNodeId == resolvedQuizNodeId) (evUp.unlockedLevel ?: 0) else 1
+                                    advanceToFreshQuiz(nextNodeId = evUp.unlockedNodeId, nextLevel = nextLvl)
                                     showSolutionSheet = false
                                 },
                                 modifier = Modifier.fillMaxWidth()
@@ -1550,12 +1770,54 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                         }
                     }
                 }
-                currentQuiz.solutionSteps.forEachIndexed { idx, step ->
+                displayQuiz.solutionSteps.forEachIndexed { idx, step ->
                     Text("${idx + 1}. $step", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
+                }
+                lastCanvasResult?.let { cr ->
+                    LiquidGlassButton(
+                        onClick = {
+                            vm.runAiCanvasAudit(
+                                problemPrompt = displayQuiz.question,
+                                expectedAnswer = displayQuiz.expectedNumericAnswer?.toString() ?: displayQuiz.acceptedTextAnswers.firstOrNull(),
+                                solutionSteps = displayQuiz.solutionSteps,
+                                userAnswer = quizAnswerInput.ifBlank { cr.candidateAnswer.orEmpty() },
+                                ocrText = cr.recognizedText,
+                                pngBytes = cr.renderedPngBytes
+                            )
+                        },
+                        enabled = !aiCoachState.isLoading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        PhosphorIcon(R.drawable.ic_sparkles, tint = LockInColors.AccentHi, size = 15.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = when {
+                                aiCoachState.isLoading && aiCoachState.activeContext == "CANVAS" -> "Membedah coretan (AI Vision)..."
+                                hasAiKey -> "Bedah Coretan Canvas Baris demi Baris (AI Vision)"
+                                else -> "Aktifkan AI Vision di Recap untuk Bedah Coretan"
+                            },
+                            color = LockInColors.Ink,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (aiCoachState.activeContext == "CANVAS") {
+                        aiCoachState.responseText?.takeIf { it.isNotBlank() }?.let { aiText ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LockInColors.AccentBg).padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("Audit Coretan AI Vision", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.Bold)
+                                Text(aiText, style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                            }
+                        }
+                        aiCoachState.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                            Text(err, style = MaterialTheme.typography.bodySmall, color = LockInColors.Urgent)
+                        }
+                    }
                 }
                 LiquidGlassButton(
                     onClick = {
-                        currentOralMath = currentQuiz
+                        currentOralMath = displayQuiz
                         oralMode = 0
                         showSolutionSheet = false
                         selectedTab = 1
@@ -1570,12 +1832,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                     if (lastAnswerCorrect == false) {
                         LiquidGlassButton(
                             onClick = {
-                                quizNodeId = currentQuiz.nodeId
-                                quizNonce++
-                                quizAnswerInput = ""
-                                lastAnswerCorrect = null
-                                hintLevel = 1
-                                lastCanvasResult = null
+                                advanceToFreshQuiz(nextNodeId = displayQuiz.nodeId)
                                 showSolutionSheet = false
                             },
                             modifier = Modifier.weight(1f)
@@ -1585,11 +1842,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                     }
                     LiquidGlassPrimaryButton(
                         onClick = {
-                            quizNonce++
-                            quizAnswerInput = ""
-                            lastAnswerCorrect = null
-                            hintLevel = if (isBeginnerStage) 1 else 0
-                            lastCanvasResult = null
+                            advanceToFreshQuiz()
                             showSolutionSheet = false
                         },
                         modifier = Modifier.weight(1f)
@@ -1738,9 +1991,63 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                         }
                     }
                 }
+                LiquidGlassButton(
+                    onClick = {
+                        vm.runAiWritingCritique(activeWritingPrompt, writingDraft, ev)
+                    },
+                    enabled = !aiCoachState.isLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PhosphorIcon(R.drawable.ic_sparkles, tint = LockInColors.AccentHi, size = 15.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            aiCoachState.isLoading && aiCoachState.activeContext == "WRITING" -> "Membedah kalimat (Gemini 2.5 Flash)..."
+                            hasAiKey -> "Bedah Kalimat & Rewrite Band 7.5+ (AI Coach)"
+                            else -> "Aktifkan AI Coach di Recap untuk Bedah Kalimat"
+                        },
+                        color = LockInColors.Ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (aiCoachState.activeContext == "WRITING") {
+                    aiCoachState.responseText?.takeIf { it.isNotBlank() }?.let { aiText ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LockInColors.AccentBg).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Bedah Kalimat AI Coach (Gemini 2.5 Flash)", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.Bold)
+                            Text(aiText, style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                        }
+                    }
+                    aiCoachState.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = LockInColors.Urgent)
+                    }
+                }
                 Spacer(Modifier.height(20.dp))
             }
         }
+    }
+
+    if (showWritingResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showWritingResetDialog = false },
+            title = { Text("Hapus Draf Tulisan?") },
+            text = { Text("Draf esai pada prompt ini akan dikosongkan. Pastikan kamu sudah menyalin atau memeriksanya dulu.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showWritingResetDialog = false
+                        writingDraft = ""
+                        lastWritingEval = null
+                        vm.clearAiCoach()
+                    }
+                ) { Text("Hapus Draf", color = LockInColors.Urgent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWritingResetDialog = false }) { Text("Batal") }
+            }
+        )
     }
     // SHEET 10: Quiz Topic Picker (zero horizontal chip clipping)
     if (showQuizTopicSheet) {
@@ -1768,12 +2075,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             value = if (quizNodeId == "ADAPTIVE") "Aktif" else null,
                             valueColor = LockInColors.AccentHi,
                             onClick = {
-                                quizNodeId = "ADAPTIVE"
-                                selectedQuizLevel = 0
-                                quizNonce++
-                                quizAnswerInput = ""
-                                lastAnswerCorrect = null
-                                lastCanvasResult = null
+                                advanceToFreshQuiz(nextNodeId = "ADAPTIVE", nextLevel = 0)
                                 showQuizTopicSheet = false
                             }
                         )
@@ -1798,12 +2100,7 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                 if (isLocked) {
                                     vm.notifyMessage("Terkunci. ${sk?.nextLevelRequirementText ?: "Selesaikan blok sebelumnya dulu."}")
                                 } else {
-                                    quizNodeId = n.id
-                                    selectedQuizLevel = 0
-                                    quizNonce++
-                                    quizAnswerInput = ""
-                                    lastAnswerCorrect = null
-                                    lastCanvasResult = null
+                                    advanceToFreshQuiz(nextNodeId = n.id, nextLevel = 0)
                                     showQuizTopicSheet = false
                                 }
                             }

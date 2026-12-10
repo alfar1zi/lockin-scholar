@@ -31,6 +31,7 @@ class EnglishSpeechTranscriber(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     @Volatile private var wantContinuousListening = false
+    private var busyRetryCount = 0
     private var restartRunnable: Runnable? = null
 
     private val _state = MutableStateFlow(
@@ -48,6 +49,7 @@ class EnglishSpeechTranscriber(private val context: Context) {
             return
         }
         wantContinuousListening = true
+        busyRetryCount = 0
         launchSession()
     }
 
@@ -59,6 +61,7 @@ class EnglishSpeechTranscriber(private val context: Context) {
             val sr = SpeechRecognizer.createSpeechRecognizer(context)
             sr.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
+                    busyRetryCount = 0
                     _state.value = _state.value.copy(
                         isListening = true,
                         statusNote = "Mendengarkan Bahasa Inggris (en-US, toleran jeda berpikir)..."
@@ -86,7 +89,20 @@ class EnglishSpeechTranscriber(private val context: Context) {
                         return
                     }
                     if (wantContinuousListening && error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
-                        scheduleRearm(650L)
+                        busyRetryCount++
+                        if (busyRetryCount <= 4) {
+                            _state.value = _state.value.copy(
+                                isListening = true,
+                                statusNote = "Layanan suara sedang sibuk, mencoba ulang ($busyRetryCount/4)..."
+                            )
+                            scheduleRearm(650L * busyRetryCount)
+                            return
+                        }
+                        wantContinuousListening = false
+                        _state.value = _state.value.copy(
+                            isListening = false,
+                            statusNote = "Pengenal suara sibuk. Tutup aplikasi perekam lain atau ketik ringkasan ucapan secara manual."
+                        )
                         return
                     }
                     wantContinuousListening = false

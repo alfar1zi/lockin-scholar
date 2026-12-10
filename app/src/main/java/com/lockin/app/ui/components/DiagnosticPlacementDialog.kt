@@ -19,11 +19,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +34,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,14 +53,20 @@ fun DiagnosticPlacementDialog(
     onCompleted: (DiagnosticResultSummary) -> Unit
 ) {
     // Steps 0..3 = 4 STEM probes, 4 = Academic Writing, 5 = Speaking Calibration, 6 = Blueprint Summary
-    var step by remember { mutableIntStateOf(0) }
+    var step by rememberSaveable { mutableIntStateOf(0) }
     val stemAnswers = remember { mutableStateMapOf<String, String>() }
     val stemConfidences = remember { mutableStateMapOf<String, LearnerConfidence>() }
     val stemDurationsSec = remember { mutableStateMapOf<String, Int>() }
     var stepEnteredMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var writingDraft by remember { mutableStateOf("") }
-    var speakingLevelIdx by remember { mutableIntStateOf(1) }
+    var writingDraft by rememberSaveable { mutableStateOf("") }
+    var speakingLevelIdx by rememberSaveable { mutableIntStateOf(1) }
     var summary by remember { mutableStateOf<DiagnosticResultSummary?>(null) }
+    var showExitConfirm by remember { mutableStateOf(false) }
+
+    fun requestCloseDiagnostic() {
+        val hasProgress = step in 0..5 && (stemAnswers.isNotEmpty() || writingDraft.isNotBlank() || step > 0)
+        if (hasProgress) showExitConfirm = true else onDismiss()
+    }
 
     LaunchedEffect(step) {
         stepEnteredMs = System.currentTimeMillis()
@@ -72,7 +81,7 @@ fun DiagnosticPlacementDialog(
     }
 
     BackHandler {
-        if (step in 1..5) step -= 1 else onDismiss()
+        if (step in 1..5) step -= 1 else requestCloseDiagnostic()
     }
 
     Scaffold(
@@ -97,7 +106,7 @@ fun DiagnosticPlacementDialog(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .background(LockInColors.SurfaceAlt)
-                                .clickable { onDismiss() },
+                                .clickable { requestCloseDiagnostic() },
                             contentAlignment = Alignment.Center
                         ) {
                             PhosphorIcon(R.drawable.ic_close, contentDescription = "Tutup", tint = LockInColors.Ink, size = 18.dp)
@@ -448,5 +457,24 @@ fun DiagnosticPlacementDialog(
                 }
             }
         }
+    }
+
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            title = { Text("Keluar dari Tes Pemetaan?") },
+            text = { Text("Jawaban pemetaan belum disimpan. Keluar sekarang akan membatalkan langkah yang sudah kamu isi.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitConfirm = false
+                        onDismiss()
+                    }
+                ) { Text("Keluar", color = LockInColors.Urgent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) { Text("Lanjutkan Tes") }
+            }
+        )
     }
 }

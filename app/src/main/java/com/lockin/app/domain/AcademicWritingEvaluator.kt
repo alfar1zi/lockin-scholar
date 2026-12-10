@@ -92,8 +92,9 @@ object AcademicWritingEvaluator {
     )
 
     private val thesisConclusionMarkers = listOf(
-        "i believe", "i argue", "this essay", "this project", "we propose",
-        "overall", "in conclusion", "to conclude", "ultimately", "in summary", "therefore"
+        "i believe", "i argue", "this essay", "this project", "this study", "this curriculum",
+        "we propose", "my motivation", "my interest", "my goal", "my objective",
+        "overall", "in conclusion", "to conclude", "ultimately", "in summary", "therefore", "consequently"
     )
 
     private val stopWords = setOf(
@@ -296,6 +297,47 @@ object AcademicWritingEvaluator {
                 "Ultimately, I aim to apply rigorous control theory to..."
             ),
             modelOpening = "My motivation to pursue Perception and Autonomy Engineering stems from a concrete engineering challenge: enabling resource-constrained machines to interpret noisy physical environments reliably. Strengthening my foundation in calculus, linear algebra, and classical mechanics has shown me how mathematical models directly govern robotic stability."
+        ),
+        WritingPrompt(
+            id = "wr_gks_ps",
+            track = "RESEARCH",
+            label = "GKS-U Personal Statement · STEM Journey",
+            prompt = "Write a focused two-paragraph GKS-U Personal Statement section describing one concrete technical obstacle you faced in math, coding, or robotics, how you solved it methodically, and how it prepared you for POSTECH or UNIST.",
+            targetWords = 180,
+            starterWords = 100,
+            topicKeywords = listOf("challenge", "robotics", "math", "code", "system", "research", "postech", "unist", "engineering", "solution"),
+            structureSlots = listOf(
+                "1. Paragraf 1 (Masalah & Proses): Ceritakan 1 hambatan teknis nyata + eksperimen perbaikanmu dengan angka/hasil.",
+                "2. Paragraf 2 (Refleksi & Kecocokan Kampus): Hubungkan pelajaran itu dengan kurikulum riset S1 Korea (POSTECH/UNIST)."
+            ),
+            phraseBank = listOf(
+                "While developing an embedded control prototype, I encountered...",
+                "To isolate the root cause systematically, I measured...",
+                "Consequently, this experience shaped my readiness for...",
+                "At POSTECH/UNIST, I hope to build upon this foundation by..."
+            ),
+            modelOpening = "While implementing a real-time sensor fusion filter for a low-cost rover, I confronted severe orientation drift that rendered basic proportional control unstable. Rather than tuning gains blindly, I analyzed the gyroscope noise variance and paired it with accelerometer tilt correction."
+        ),
+        WritingPrompt(
+            id = "wr_gks_plan",
+            track = "RESEARCH",
+            label = "GKS-U Study Plan · Year 1-4 Roadmap",
+            prompt = "Write a structured GKS-U Study Plan (2-3 short paragraphs) outlining your undergraduate coursework priorities (Years 1-2 math/physics/programming, Years 3-4 control/vision lab research) and post-graduation R&D goal.",
+            targetWords = 190,
+            starterWords = 105,
+            topicKeywords = listOf("study", "plan", "year", "math", "control", "vision", "laboratory", "research", "robotics", "graduation"),
+            structureSlots = listOf(
+                "1. Tahun 1-2: Fondasi matematika rekayasa, fisika, sirkuit/embedded, dan pemrograman C++/Python.",
+                "2. Tahun 3-4: Mata kuliah Computer Vision, Control Theory, Sensor Fusion, dan proyek riset lab.",
+                "3. Pasca Lulus: Rencana S2 / R&D autonomi dan kontribusi nyata."
+            ),
+            phraseBank = listOf(
+                "During my first two undergraduate years, I plan to consolidate...",
+                "In my junior and senior years, I intend to join a laboratory focused on...",
+                "Specifically, I aim to investigate how lightweight perception models...",
+                "After graduation, my long-term objective is to..."
+            ),
+            modelOpening = "My undergraduate study plan is structured to bridge rigorous mathematical fundamentals with hands-on autonomous systems research. During the first two years, I will focus on linear algebra, multivariable calculus, differential equations, and embedded systems programming."
         )
     )
 
@@ -402,19 +444,29 @@ object AcademicWritingEvaluator {
         val lengthRatio = (wordCount.toDouble() / effectiveTarget.coerceAtLeast(50)).coerceIn(0.0, 1.15)
         val topicHits = prompt.topicKeywords.count { kw -> Regex("\\b${Regex.escape(kw.lowercase())}\\w*\\b").containsMatchIn(lower) }
         val topicRatio = (topicHits.toDouble() / 4.0).coerceIn(0.0, 1.0)
-        val minParas = if (prompt.track == "IELTS_TASK2" && !isZeroStart) 3 else 2
+        val isSingleParaPrompt = prompt.id in setOf("wr_research_1", "wr_research_2") ||
+            prompt.prompt.contains("one focused", ignoreCase = true)
+        val minParas = when {
+            isSingleParaPrompt -> 1
+            prompt.track == "IELTS_TASK2" && !isZeroStart -> 3
+            else -> 2
+        }
         val paraBonus = if (paragraphCount >= minParas) 1.0 else if (paragraphCount == 1 && wordCount >= 90) 0.55 else 0.75
         val taskScore = ((minOf(lengthRatio, 1.0) * 48.0) + (topicRatio * 30.0) + (paraBonus * 14.0) + (if (hasThesisOrSummary) 8.0 else 0.0))
-            .roundToInt().coerceIn(15, 98)
+            .roundToInt().coerceIn(10, 98)
 
-        val cohesionRaw = 28.0 + (allConnectors.size.coerceAtMost(7) * 7.0) + (categoriesCovered * 8.0) +
-            (if (paragraphCount >= 2) 6.0 else -8.0)
-        val cohesionScore = cohesionRaw.roundToInt().coerceIn(20, 96)
+        val paraCohesionAdj = when {
+            isSingleParaPrompt -> 4.0
+            paragraphCount >= 2 -> 6.0
+            else -> -8.0
+        }
+        val cohesionRaw = 28.0 + (allConnectors.size.coerceAtMost(7) * 7.0) + (categoriesCovered * 8.0) + paraCohesionAdj
+        val cohesionScore = cohesionRaw.roundToInt().coerceIn(15, 96)
 
         val richnessScore = (((guiraud - 3.2) / 3.0).coerceIn(0.0, 1.0) * 18.0) + (((ttr - 0.35) / 0.35).coerceIn(0.0, 1.0) * 12.0)
         val awlScore = (awlHits.size.coerceAtMost(10) / 10.0) * 44.0
         val lexPenalty = (informalHits.size * 8.0) + (repeatedWords.size * 5.0)
-        val lexicalScore = (24.0 + richnessScore + awlScore - lexPenalty).roundToInt().coerceIn(20, 96)
+        val lexicalScore = (24.0 + richnessScore + awlScore - lexPenalty).roundToInt().coerceIn(15, 96)
 
         val lenSweetScore = when {
             avgSentLen in 13.0..24.0 -> 30.0
@@ -425,11 +477,21 @@ object AcademicWritingEvaluator {
         val varietyScore = (sentStd / 6.0).coerceIn(0.0, 1.0) * 20.0
         val mechPenalty = (runOnCount * 8.0) + (uncapitalizedStarts * 4.0) + (grammarErrors.size * 6.0)
         val grammarScore = (14.0 + lenSweetScore + complexScore + varietyScore - mechPenalty)
-            .roundToInt().coerceIn(20, 96)
+            .roundToInt().coerceIn(15, 96)
 
-        val overall = ((taskScore + cohesionScore + lexicalScore + grammarScore) / 4.0).roundToInt()
+        val rawOverall = ((taskScore + cohesionScore + lexicalScore + grammarScore) / 4.0).roundToInt()
+        // Prevent 3-word fragments from receiving inflated Band 4.5 scores
+        val overall = when {
+            wordCount < 15 -> minOf(rawOverall, 22)
+            wordCount < 35 -> minOf(rawOverall, 42)
+            else -> rawOverall
+        }
         val rawBand = 3.5 + (overall / 100.0) * 4.5
-        val estimatedBand = ((rawBand * 2.0).roundToInt() / 2.0).coerceIn(4.0, 8.0)
+        val estimatedBand = when {
+            wordCount < 15 -> ((rawBand * 2.0).roundToInt() / 2.0).coerceIn(2.5, 3.5)
+            wordCount < 35 -> ((rawBand * 2.0).roundToInt() / 2.0).coerceIn(3.5, 4.5)
+            else -> ((rawBand * 2.0).roundToInt() / 2.0).coerceIn(4.0, 8.0)
+        }
 
         // Build 8-Factor Granular Sub-Skill Diagnostics (every gap visible + concrete Before -> After fix)
         val subSkills = buildList {
@@ -562,27 +624,35 @@ object AcademicWritingEvaluator {
                 )
             )
 
-            // 7. Evidence & Academic Hedging
+            // 7. Evidence & Academic Hedging (IELTS Task 1 is factual data reporting, so do not penalize missing speculative hedging!)
+            val isFactualDataReport = prompt.track == "IELTS_TASK1"
             add(
                 WritingSubSkillDiagnosis(
                     code = "WR_NO_HEDGING",
-                    title = "Bukti Konkret & Hedging Akademik",
+                    title = if (isFactualDataReport) "Presisi Data & Angka Pembanding" else "Bukti Konkret & Hedging Akademik",
                     status = when {
+                        isFactualDataReport -> if (hasNumericOrConcreteExample && overclaimHits.isEmpty()) "KUAT" else "KURANG"
                         hasNumericOrConcreteExample && hedgingHits.isNotEmpty() && overclaimHits.isEmpty() -> "KUAT"
                         overclaimHits.isNotEmpty() || (!hasNumericOrConcreteExample && hedgingHits.isEmpty()) -> "KURANG"
                         else -> "CUKUP"
                     },
-                    metricLabel = "${hedgingHits.size} hedging · ${if (hasNumericOrConcreteExample) "ada bukti" else "tanpa contoh"}",
+                    metricLabel = if (isFactualDataReport) {
+                        if (hasNumericOrConcreteExample) "Data angka tercantum" else "Tanpa angka data"
+                    } else {
+                        "${hedgingHits.size} hedging · ${if (hasNumericOrConcreteExample) "ada bukti" else "tanpa contoh"}"
+                    },
                     diagnosis = when {
                         overclaimHits.isNotEmpty() -> "Ada klaim mutlak berlebihan (${overclaimHits.joinToString()}) yang dihindari dalam tulisan ilmiah/IELTS."
+                        isFactualDataReport && !hasNumericOrConcreteExample -> "Laporan Task 1 belum mencantumkan angka pembanding spesifik dari data soal."
+                        isFactualDataReport -> "Laporan data sudah mencantumkan metrik angka yang objektif."
                         hedgingHits.isEmpty() -> "Belum memakai bahasa kehati-hatian akademik (hedging) seperti 'suggests', 'likely', atau 'tends to'."
                         !hasNumericOrConcreteExample -> "Argumen masih abstrak tanpa contoh konkret atau angka pembanding."
                         else -> "Tulisan objektif dengan dukungan bukti dan hedging ilmiah yang tepat."
                     },
-                    howToFix = if (overclaimHits.isNotEmpty()) {
-                        "Ganti klaim absolut ('${overclaimHits.first()}') dengan hedging akademik ('tends to', 'generally', 'suggests that') + dukung dengan 1 data/contoh."
-                    } else {
-                        "Tambahkan 1 hedging akademik ('may', 'likely', 'suggests') dan 1 contoh atau angka pembanding yang spesifik."
+                    howToFix = when {
+                        overclaimHits.isNotEmpty() -> "Ganti klaim absolut ('${overclaimHits.first()}') dengan hedging akademik ('tends to', 'generally', 'suggests that') + dukung dengan 1 data/contoh."
+                        isFactualDataReport -> "Sebutkan angka awal, angka akhir, dan selisih perbandingannya secara eksplisit (mis. 'rose from 0.2m to 8.4m')."
+                        else -> "Tambahkan 1 hedging akademik ('may', 'likely', 'suggests') dan 1 contoh atau angka pembanding yang spesifik."
                     }
                 )
             )
@@ -715,9 +785,28 @@ object AcademicWritingEvaluator {
         val badAn = Regex("\\ban\\s+([bcdfgjklmnpqrstvwxyz][a-z]{2,})\\b").find(lower)
         if (badAn != null) {
             val w = badAn.groupValues[1]
-            if (!w.startsWith("hour") && !w.startsWith("honest") && !w.startsWith("honor")) {
+            // Whitelist silent-h words AND vowel-sound STEM acronyms ("an RGB camera", "an LED", "an LLM", "an NLP", "an FPGA", "an MCU", "an SSD")
+            val vowelSoundAcronyms = setOf("rgb", "led", "llm", "nlp", "fpga", "mcu", "ssd", "slm", "snr", "sql", "rpm", "rtos", "xml", "html", "http")
+            if (!w.startsWith("hour") && !w.startsWith("honest") && !w.startsWith("honor") && w !in vowelSoundAcronyms) {
                 issues.add("'an $w' -> gunakan 'a $w'")
             }
+        }
+        // Double conjunction error common for Indonesian learners ("Although..., but...", "Because..., so...")
+        val doubleConj = sentences.firstOrNull { s ->
+            val sl = s.lowercase()
+            (Regex("\\balthough\\b.*\\bbut\\b").containsMatchIn(sl) ||
+                Regex("\\bbecause\\b.*\\bso\\b").containsMatchIn(sl))
+        }
+        if (doubleConj != null) {
+            issues.add("Konjungsi ganda pada '${doubleConj.take(48)}...' -> pakai 'Although' ATAU 'but' (jangan keduanya), 'Because' ATAU 'so'.")
+        }
+        // Repeated sentence starters (3+ sentences starting with the exact same word)
+        val starterFreq = sentences.mapNotNull { s ->
+            Regex("[a-zA-Z]+").find(s.lowercase())?.value
+        }.groupingBy { it }.eachCount()
+        val overusedStarter = starterFreq.entries.firstOrNull { it.value >= 3 && sentences.size >= 4 }
+        if (overusedStarter != null) {
+            issues.add("${overusedStarter.value} kalimat diawali kata '${overusedStarter.key}' berulang; variasikan subjek atau buka dengan klausa transisi.")
         }
         // Basic subject-verb agreement mistakes
         val pluralIs = Regex("\\b(robots|sensors|systems|students|governments|researchers|methods|results|data points)\\s+is\\b").find(lower)

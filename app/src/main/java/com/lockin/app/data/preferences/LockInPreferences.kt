@@ -52,7 +52,8 @@ data class LockInSettings(
     val lastNotifiedUpdateTag: String = "",
     val lastUpdateEtag: String = "",
     val pendingUpdateTag: String = "",
-    val pendingUpdateApkPath: String = ""
+    val pendingUpdateApkPath: String = "",
+    val geminiApiKey: String = ""
 )
 
 class LockInPreferences(private val context: Context) {
@@ -92,6 +93,7 @@ class LockInPreferences(private val context: Context) {
         val LAST_UPDATE_ETAG = stringPreferencesKey("last_update_etag")
         val PENDING_UPDATE_TAG = stringPreferencesKey("pending_update_tag")
         val PENDING_UPDATE_APK_PATH = stringPreferencesKey("pending_update_apk_path")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
     }
 
     val settingsFlow: Flow<LockInSettings> = context.lockInDataStore.data.map { prefs ->
@@ -130,7 +132,8 @@ class LockInPreferences(private val context: Context) {
             lastNotifiedUpdateTag = prefs[Keys.LAST_NOTIFIED_UPDATE_TAG] ?: "",
             lastUpdateEtag = prefs[Keys.LAST_UPDATE_ETAG] ?: "",
             pendingUpdateTag = prefs[Keys.PENDING_UPDATE_TAG] ?: "",
-            pendingUpdateApkPath = prefs[Keys.PENDING_UPDATE_APK_PATH] ?: ""
+            pendingUpdateApkPath = prefs[Keys.PENDING_UPDATE_APK_PATH] ?: "",
+            geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: ""
         )
     }
 
@@ -204,6 +207,12 @@ class LockInPreferences(private val context: Context) {
         context.lockInDataStore.edit {
             it[Keys.PENDING_UPDATE_TAG] = tag.trim()
             it[Keys.PENDING_UPDATE_APK_PATH] = apkPath.trim()
+        }
+    }
+
+    suspend fun setGeminiApiKey(apiKey: String) {
+        context.lockInDataStore.edit {
+            it[Keys.GEMINI_API_KEY] = apiKey.trim()
         }
     }
 

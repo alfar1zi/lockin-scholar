@@ -5,6 +5,7 @@ import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Path as AndroidPath
+import java.io.ByteArrayOutputStream
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
@@ -23,14 +24,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -62,6 +69,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.lockin.app.R
 import com.lockin.app.domain.ScratchpadAnalyzer
 import com.lockin.app.domain.ScratchpadPoint
+import com.lockin.app.service.AiCoachUiState
 import com.lockin.app.ui.theme.LockInColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -83,28 +91,90 @@ data class ScratchpadAnalysisResult(
     val erasesCount: Int = 0,
     val efficiencyRating: String = "",
     val workflowFeedback: String = "",
-    val candidateAnswer: String? = null
+    val candidateAnswer: String? = null,
+    val stepAuditSummary: String = "",
+    val renderedPngBytes: ByteArray? = null
 )
+
+/**
+ * Keeps per-problem scratchpad strokes alive across accidental closes or reopening
+ * the same problem, preventing lost handwritten derivations during study sessions.
+ */
+object ScratchpadDraftStore {
+    private const val MAX_DRAFTS = 30
+    private val lock = Any()
+    private val drafts = LinkedHashMap<String, Pair<List<InkStroke>, Int>>(16, 0.75f, true)
+
+    fun get(problemKey: String): Pair<List<InkStroke>, Int>? = synchronized(lock) {
+        drafts[problemKey]?.let { (list, erases) -> list.toList() to erases }
+    }
+
+    fun save(problemKey: String, strokes: List<InkStroke>, erasesCount: Int) = synchronized(lock) {
+        if (problemKey.isBlank()) return
+        if (strokes.isEmpty()) {
+            drafts.remove(problemKey)
+            return
+        }
+        drafts[problemKey] = strokes.toList() to erasesCount
+        while (drafts.size > MAX_DRAFTS) {
+            val eldest = drafts.entries.firstOrNull()?.key ?: break
+            drafts.remove(eldest)
+        }
+    }
+
+    fun clear(problemKey: String) = synchronized(lock) {
+        drafts.remove(problemKey)
+    }
+
+    fun clearAll() = synchronized(lock) {
+        drafts.clear()
+    }
+}
 
 @Composable
 fun ScratchpadCanvasDialog(
     problemPrompt: String,
+    problemKey: String = problemPrompt,
+    expectedAnswer: String? = null,
+    solutionSteps: List<String> = emptyList(),
+    aiCoachState: AiCoachUiState = AiCoachUiState(),
+    hasAiKey: Boolean = false,
+    onRequestAiAudit: ((ScratchpadAnalysisResult) -> Unit)? = null,
     onDismiss: () -> Unit,
     onAnalysisComplete: (ScratchpadAnalysisResult) -> Unit
 ) {
-    val strokes = remember { mutableStateListOf<InkStroke>() }
+    val initialDraft = remember(problemKey) { ScratchpadDraftStore.get(problemKey) }
+    val strokes = remember(problemKey) {
+        mutableStateListOf<InkStroke>().apply {
+            initialDraft?.first?.let { addAll(it) }
+        }
+    }
     var activePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
-    var erasesCount by remember { mutableIntStateOf(0) }
+    var erasesCount by remember(problemKey) { mutableIntStateOf(initialDraft?.second ?: 0) }
     var isEraserMode by remember { mutableStateOf(false) }
     var showGrid by remember { mutableStateOf(true) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
+    var showExitDialog by remember { mutableStateOf(false) }
 
     var analyzing by remember { mutableStateOf(false) }
-    var analysisResult by remember { mutableStateOf<ScratchpadAnalysisResult?>(null) }
+    var analysisResult by remember(problemKey) { mutableStateOf<ScratchpadAnalysisResult?>(null) }
     val scope = rememberCoroutineScope()
 
-    BackHandler(onBack = onDismiss)
+    fun persistDraft() {
+        ScratchpadDraftStore.save(problemKey, strokes.toList(), erasesCount)
+    }
+
+    fun requestClose() {
+        if (strokes.isNotEmpty()) {
+            persistDraft()
+            showExitDialog = true
+        } else {
+            onDismiss()
+        }
+    }
+
+    BackHandler(onBack = { requestClose() })
 
     Scaffold(
         modifier = Modifier.fillMaxSize().background(LockInColors.Bg),
@@ -125,7 +195,7 @@ fun ScratchpadCanvasDialog(
                                     .size(36.dp)
                                     .clip(CircleShape)
                                     .background(LockInColors.SurfaceAlt)
-                                    .clickable { onDismiss() },
+                                    .clickable { requestClose() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 PhosphorIcon(R.drawable.ic_close, contentDescription = "Tutup", tint = LockInColors.Ink, size = 18.dp)
@@ -169,22 +239,67 @@ fun ScratchpadCanvasDialog(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState())
                                     .background(LockInColors.SurfaceAlt)
                                     .border(0.75.dp, LockInColors.Accent.copy(alpha = 0.35f), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                                     .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Deteksi: ${res.efficiencyRating}", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.Bold)
                                     Text("${res.detectedStepsCount} baris | ${res.strokesCount} goresan", style = MaterialTheme.typography.labelSmall, color = LockInColors.Muted)
                                 }
                                 if (res.recognizedText.isNotBlank()) {
-                                    Text("Tulisan terbaca: ${res.recognizedText}", style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text("Tulisan terbaca: ${res.recognizedText}", style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (res.stepAuditSummary.isNotBlank()) {
+                                    Text("Audit Langkah: ${res.stepAuditSummary}", style = MaterialTheme.typography.bodySmall, color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
                                 }
                                 if (!res.candidateAnswer.isNullOrBlank()) {
-                                    Text("Kandidat jawaban: ${res.candidateAnswer}", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
+                                    Text("Kandidat jawaban: ${res.candidateAnswer}", style = MaterialTheme.typography.labelMedium, color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
                                 }
-                                Text(res.workflowFeedback, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
+                                Text(res.workflowFeedback, style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
+
+                                if (onRequestAiAudit != null) {
+                                    Spacer(Modifier.height(2.dp))
+                                    LiquidGlassButton(
+                                        onClick = { onRequestAiAudit(res) },
+                                        enabled = !aiCoachState.isLoading,
+                                        compact = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        PhosphorIcon(R.drawable.ic_sparkles, tint = LockInColors.AccentHi, size = 14.dp)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = when {
+                                                aiCoachState.isLoading && aiCoachState.activeContext == "CANVAS" -> "Membedah coretan dengan AI Vision..."
+                                                hasAiKey -> "Bedah Baris demi Baris (AI Vision)"
+                                                else -> "Aktifkan AI Vision di Recap -> AI Coach"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = LockInColors.Ink,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+
+                                if (aiCoachState.activeContext == "CANVAS") {
+                                    aiCoachState.responseText?.takeIf { it.isNotBlank() }?.let { aiText ->
+                                        Text(
+                                            text = aiText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = LockInColors.Ink
+                                        )
+                                    }
+                                    aiCoachState.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = LockInColors.Urgent
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -198,6 +313,7 @@ fun ScratchpadCanvasDialog(
                     ) {
                         LiquidGlassButton(
                             onClick = {
+                                persistDraft()
                                 if (analysisResult != null) {
                                     analysisResult?.let(onAnalysisComplete)
                                     onDismiss()
@@ -206,7 +322,7 @@ fun ScratchpadCanvasDialog(
                                     val snapshotStrokes = strokes.toList()
                                     val curErases = erasesCount
                                     scope.launch {
-                                        val result = analyzeInkWorkflow(snapshotStrokes, curErases)
+                                        val result = analyzeInkWorkflow(snapshotStrokes, curErases, expectedAnswer, solutionSteps)
                                         analysisResult = result
                                         onAnalysisComplete(result)
                                         analyzing = false
@@ -223,11 +339,12 @@ fun ScratchpadCanvasDialog(
                         LiquidGlassPrimaryButton(
                             onClick = {
                                 if (strokes.isEmpty() || analyzing) return@LiquidGlassPrimaryButton
+                                persistDraft()
                                 analyzing = true
                                 val snapshotStrokes = strokes.toList()
                                 val curErases = erasesCount
                                 scope.launch {
-                                    val result = analyzeInkWorkflow(snapshotStrokes, curErases)
+                                    val result = analyzeInkWorkflow(snapshotStrokes, curErases, expectedAnswer, solutionSteps)
                                     analysisResult = result
                                     onAnalysisComplete(result)
                                     analyzing = false
@@ -250,10 +367,12 @@ fun ScratchpadCanvasDialog(
             }
         ) { innerPadding ->
             // Drawing surface (1-finger ink, 2-finger pinch zoom & pan, tightly clipped to viewport)
+            // systemGestureExclusion prevents Android edge back-swipe from firing while drawing near bezel!
             Box(
                 modifier = Modifier
                     .padding(innerPadding)
                     .fillMaxSize()
+                    .systemGestureExclusion()
                     .clipToBounds()
                     .background(LockInColors.CanvasPaper)
                     .pointerInput(isEraserMode) {
@@ -270,6 +389,7 @@ fun ScratchpadCanvasDialog(
                                         if (drawing && pts.isNotEmpty()) {
                                             strokes.add(InkStroke(pts.toList(), isEraser = isEraserMode))
                                             if (isEraserMode) erasesCount++
+                                            persistDraft()
                                         }
                                         activePoints = emptyList()
                                         break
@@ -405,8 +525,9 @@ fun ScratchpadCanvasDialog(
                                 .clip(CircleShape)
                                 .clickable {
                                     if (strokes.isNotEmpty()) {
-                                        strokes.removeAt(strokes.lastIndex)
-                                        erasesCount++
+                                        val removed = strokes.removeAt(strokes.lastIndex)
+                                        if (!removed.isEraser) erasesCount++
+                                        persistDraft()
                                     }
                                 }
                                 .padding(6.dp)
@@ -420,6 +541,7 @@ fun ScratchpadCanvasDialog(
                                     erasesCount = 0
                                     strokes.clear()
                                     analysisResult = null
+                                    ScratchpadDraftStore.clear(problemKey)
                                 }
                                 .padding(6.dp)
                         ) {
@@ -433,6 +555,38 @@ fun ScratchpadCanvasDialog(
                     }
                 }
             }
+
+    if (showExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            title = { Text("Keluar dari Canvas?") },
+            text = {
+                Text("Coretanmu tersimpan otomatis untuk soal ini. Pilih Simpan & Tutup agar tetap bisa dilanjutkan lagi nanti, atau Buang untuk menghapus.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitDialog = false
+                        persistDraft()
+                        analysisResult?.let(onAnalysisComplete)
+                        onDismiss()
+                    }
+                ) { Text("Simpan & Tutup", color = LockInColors.AccentHi, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showExitDialog = false
+                            ScratchpadDraftStore.clear(problemKey)
+                            onDismiss()
+                        }
+                    ) { Text("Buang", color = LockInColors.Urgent) }
+                    TextButton(onClick = { showExitDialog = false }) { Text("Lanjut Coret") }
+                }
+            }
+        )
+    }
         }
 
 @Composable
@@ -455,7 +609,9 @@ private fun CanvasToolChip(label: String, active: Boolean = false, onClick: () -
 
 private suspend fun analyzeInkWorkflow(
     strokes: List<InkStroke>,
-    erasesCount: Int
+    erasesCount: Int,
+    expectedAnswer: String? = null,
+    solutionSteps: List<String> = emptyList()
 ): ScratchpadAnalysisResult = withContext(Dispatchers.Default) {
     // Filter out draw strokes that were mostly covered by a subsequent eraser stroke
     val survivingDrawStrokes = mutableListOf<InkStroke>()
@@ -597,11 +753,18 @@ private suspend fun analyzeInkWorkflow(
                 }
         }
     }.getOrDefault(emptyList())
+
+    val pngBytes = runCatching {
+        val baos = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 90, baos)
+        baos.toByteArray()
+    }.getOrNull()
     bmp.recycle()
 
     val normalizedLines = ScratchpadAnalyzer.normalizeMathOcr(rawOcrLines)
     val recognized = normalizedLines.joinToString(" | ")
     val telemetry = ScratchpadAnalyzer.analyzeGeometry(pointLists, erasesCount, normalizedLines)
+    val stepAudit = ScratchpadAnalyzer.auditDerivationLines(normalizedLines, expectedAnswer, solutionSteps)
 
     ScratchpadAnalysisResult(
         recognizedText = recognized,
@@ -610,6 +773,8 @@ private suspend fun analyzeInkWorkflow(
         erasesCount = telemetry.erasesCount,
         efficiencyRating = telemetry.efficiencyRating,
         workflowFeedback = telemetry.workflowFeedback,
-        candidateAnswer = telemetry.candidateAnswer
+        candidateAnswer = telemetry.candidateAnswer,
+        stepAuditSummary = stepAudit.summary,
+        renderedPngBytes = pngBytes
     )
 }

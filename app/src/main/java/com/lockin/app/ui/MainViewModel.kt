@@ -46,6 +46,8 @@ import com.lockin.app.domain.WeaknessReport
 import com.lockin.app.domain.WibTimeConverter
 import java.time.ZonedDateTime
 import com.lockin.app.ui.components.ScratchpadAnalysisResult
+import com.lockin.app.ui.components.ScratchpadDraftStore
+import com.lockin.app.service.AiCoachUiState
 import com.lockin.app.service.AppBlockerAccessibilityService
 import com.lockin.app.service.AppUpdateManager
 import com.lockin.app.service.AppUpdateState
@@ -54,6 +56,7 @@ import com.lockin.app.service.EnglishSpeechTranscriber
 import com.lockin.app.service.FocusTimerForegroundService
 import com.lockin.app.service.FocusTimerStateHolder
 import com.lockin.app.service.FocusTimerUiState
+import com.lockin.app.service.GeminiAiCoach
 import com.lockin.app.service.GitHubSyncManager
 import com.lockin.app.service.InstalledAppInfo
 import com.lockin.app.service.OralAudioRecorder
@@ -104,6 +107,14 @@ data class LevelUpEvent(
     val unlockedNodeId: String? = null,
     val unlockedLevel: Int? = null,
     val nonce: Long = System.nanoTime()
+)
+
+data class ScratchpadRequest(
+    val problemKey: String,
+    val prompt: String,
+    val expectedAnswer: String? = null,
+    val solutionSteps: List<String> = emptyList(),
+    val onComplete: (ScratchpadAnalysisResult) -> Unit
 )
 
 data class MainUiState(
@@ -166,6 +177,7 @@ class MainViewModel(
     private val feedUpdater: ScholarshipFeedUpdater,
     private val backupManager: CloudAccountBackupManager,
     private val appUpdateManager: AppUpdateManager,
+    private val aiCoach: GeminiAiCoach,
     val json: Json
 ) : ViewModel() {
 
@@ -180,6 +192,9 @@ class MainViewModel(
 
     private val _lastLevelUpEvent = MutableStateFlow<LevelUpEvent?>(null)
     val lastLevelUpEvent: StateFlow<LevelUpEvent?> = _lastLevelUpEvent
+
+    private val _aiCoachState = MutableStateFlow(AiCoachUiState())
+    val aiCoachState: StateFlow<AiCoachUiState> = _aiCoachState
 
     private val _focusNavRequest = MutableStateFlow<FocusNavigationRequest?>(null)
     val focusNavRequest: StateFlow<FocusNavigationRequest?> = _focusNavRequest
@@ -201,8 +216,8 @@ class MainViewModel(
     private val busySyncFlow = MutableStateFlow(false)
     private val statusMsgFlow = MutableStateFlow<String?>(null)
 
-    private val _scratchpadRequest = MutableStateFlow<Pair<String, (ScratchpadAnalysisResult) -> Unit>?>(null)
-    val scratchpadRequest: StateFlow<Pair<String, (ScratchpadAnalysisResult) -> Unit>?> = _scratchpadRequest
+    private val _scratchpadRequest = MutableStateFlow<ScratchpadRequest?>(null)
+    val scratchpadRequest: StateFlow<ScratchpadRequest?> = _scratchpadRequest
 
     private val _showDiagnostic = MutableStateFlow(false)
     val showDiagnostic: StateFlow<Boolean> = _showDiagnostic
@@ -210,25 +225,128 @@ class MainViewModel(
     fun openDiagnostic() { _showDiagnostic.value = true }
     fun closeDiagnostic() { _showDiagnostic.value = false }
 
+    fun clearAiCoach() { _aiCoachState.value = AiCoachUiState() }
+
+    fun setGeminiApiKey(rawKey: String, testAfterSave: Boolean = false) {
+        val clean = rawKey.trim()
+        viewModelScope.launch {
+            prefs.setGeminiApiKey(clean)
+            if (clean.isBlank()) {
+                _aiCoachState.value = AiCoachUiState()
+                statusMsgFlow.value = "API Key Gemini dihapus. Mode offline Tier-1 tetap aktif 100%."
+                return@launch
+            }
+            if (testAfterSave) {
+                _aiCoachState.value = AiCoachUiState(isLoading = true, activeContext = "TEST")
+                aiCoach.testConnection(clean)
+                    .onSuccess { msg ->
+                        _aiCoachState.value = AiCoachUiState(activeContext = "TEST", responseText = msg)
+                        statusMsgFlow.value = "Gemini 2.5 Flash terhubung dan siap dipakai."
+                    }
+                    .onFailure { err ->
+                        val msg = err.message ?: "Gagal menghubungi Gemini."
+                        _aiCoachState.value = AiCoachUiState(activeContext = "TEST", errorMessage = msg)
+                        statusMsgFlow.value = msg
+                    }
+            } else {
+                statusMsgFlow.value = "API Key Gemini disimpan lokal di perangkat ini."
+            }
+        }
+    }
+
+    fun runAiCanvasAudit(
+        problemPrompt: String,
+        expectedAnswer: String?,
+        solutionSteps: List<String>,
+        userAnswer: String,
+        ocrText: String,
+        pngBytes: ByteArray?
+    ) {
+        val apiKey = uiState.value.settings.geminiApiKey
+        viewModelScope.launch {
+            _aiCoachState.value = AiCoachUiState(isLoading = true, activeContext = "CANVAS")
+            aiCoach.auditCanvasHandwriting(
+                apiKey = apiKey,
+                problemPrompt = problemPrompt,
+                expectedAnswer = expectedAnswer,
+                solutionSteps = solutionSteps,
+                userAnswer = userAnswer,
+                ocrText = ocrText,
+                pngBytes = pngBytes
+            ).onSuccess { text ->
+                _aiCoachState.value = AiCoachUiState(activeContext = "CANVAS", responseText = text)
+            }.onFailure { err ->
+                _aiCoachState.value = AiCoachUiState(activeContext = "CANVAS", errorMessage = err.message ?: "Gagal analisis Canvas.")
+            }
+        }
+    }
+
+    fun runAiWritingCritique(prompt: WritingPrompt, essay: String, eval: AcademicWritingEvaluation) {
+        val apiKey = uiState.value.settings.geminiApiKey
+        viewModelScope.launch {
+            _aiCoachState.value = AiCoachUiState(isLoading = true, activeContext = "WRITING")
+            aiCoach.critiqueWritingDeep(
+                apiKey = apiKey,
+                promptTitle = "${prompt.track} - ${prompt.label}",
+                promptTask = prompt.prompt,
+                essay = essay,
+                localBand = eval.estimatedBand,
+                localWeaknesses = eval.weakTagCodes
+            ).onSuccess { text ->
+                _aiCoachState.value = AiCoachUiState(activeContext = "WRITING", responseText = text)
+            }.onFailure { err ->
+                _aiCoachState.value = AiCoachUiState(activeContext = "WRITING", errorMessage = err.message ?: "Gagal bedah Writing.")
+            }
+        }
+    }
+
+    fun runAiSpeakingCritique(promptTitle: String, transcript: String, audit: SpeakingFullAudit) {
+        val apiKey = uiState.value.settings.geminiApiKey
+        val weakList = audit.subSkills.filter { it.status == "KURANG" }.joinToString(", ") { "${it.title} (${it.metricLabel})" }
+        val dspSummary = "Band ~${audit.estimatedBand}, skor ${audit.overallScore}/100, sinyal ${audit.signalQuality}, kata transkrip ${audit.transcriptWordCount}, filler ${audit.detectedSpokenFillers.joinToString()}, kelemahan: ${weakList.ifBlank { audit.primaryWeaknessTag }}"
+        viewModelScope.launch {
+            _aiCoachState.value = AiCoachUiState(isLoading = true, activeContext = "SPEAKING")
+            aiCoach.critiqueSpeakingDeep(
+                apiKey = apiKey,
+                promptTitle = promptTitle,
+                transcript = transcript,
+                dspSummary = dspSummary
+            ).onSuccess { text ->
+                _aiCoachState.value = AiCoachUiState(activeContext = "SPEAKING", responseText = text)
+            }.onFailure { err ->
+                _aiCoachState.value = AiCoachUiState(activeContext = "SPEAKING", errorMessage = err.message ?: "Gagal bedah Speaking.")
+            }
+        }
+    }
+
+    fun runAiSocraticHint(problem: PracticeProblem, userDraft: String, ocrText: String) {
+        val apiKey = uiState.value.settings.geminiApiKey
+        val levelLabel = MasteryLevel.fromLevel(problem.level).fullLabel
+        viewModelScope.launch {
+            _aiCoachState.value = AiCoachUiState(isLoading = true, activeContext = "HINT")
+            aiCoach.explainSocraticHint(
+                apiKey = apiKey,
+                problemPrompt = problem.question,
+                levelLabel = levelLabel,
+                userDraft = userDraft,
+                ocrText = ocrText
+            ).onSuccess { text ->
+                _aiCoachState.value = AiCoachUiState(activeContext = "HINT", responseText = text)
+            }.onFailure { err ->
+                _aiCoachState.value = AiCoachUiState(activeContext = "HINT", errorMessage = err.message ?: "Gagal meminta panduan Sokratik.")
+            }
+        }
+    }
+
     fun completeDiagnosticPlacement(summary: DiagnosticResultSummary, onSaved: (() -> Unit)? = null) {
         viewModelScope.launch(Dispatchers.IO) {
-            // Replace prior diagnostic seeds cleanly on retake so streak/stability aren't duplicated
+            // Replace prior diagnostic seeds cleanly on retake.
+            // Never mutate MasteryNodeEntity on diagnostic probes so locked blocks (e.g. Blok 4) remain strictly 0% until unlocked & practiced.
             db.practiceAttemptDao().deleteDiagnosticSeeds()
             db.oralRecordingDao().deleteDiagnosticSeeds()
             summary.practiceSeeds.forEach { db.practiceAttemptDao().insert(it) }
             db.oralRecordingDao().insert(summary.oralSeed)
-            // Keep MasteryNode stage synced with diagnostic results so MasteryScreen doesn't show UNSTARTED
-            summary.stemResults.forEach { (probe, eval) ->
-                val node = db.masteryDao().getById(probe.nodeId)
-                if (node != null && node.stage == "UNSTARTED") {
-                    db.masteryDao().update(
-                        node.copy(
-                            completedProblems = (node.completedProblems + if (eval.isCorrect) 1 else 0),
-                            stage = if (eval.isCorrect) "LEARNED" else "UNSTARTED"
-                        )
-                    )
-                }
-            }
+            ScratchpadDraftStore.clearAll()
             prefs.setDiagnosticCompleted(true)
             statusMsgFlow.value = "Peta awal BKT tersimpan: ${summary.startingFocusTitle}"
             kotlinx.coroutines.withContext(Dispatchers.Main) {
@@ -237,8 +355,38 @@ class MainViewModel(
         }
     }
 
-    fun openScratchpad(prompt: String, onComplete: (ScratchpadAnalysisResult) -> Unit) {
-        _scratchpadRequest.value = prompt to onComplete
+    fun resetAllLearningProgress(onDone: (() -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.practiceAttemptDao().deleteAll()
+            db.oralRecordingDao().deleteAll()
+            db.masteryDao().resetAllProgress()
+            prefs.setDiagnosticCompleted(false)
+            ScratchpadDraftStore.clearAll()
+            _lastPracticeEval.value = null
+            _lastSpeakingAudit.value = null
+            _lastLevelUpEvent.value = null
+            _aiCoachState.value = AiCoachUiState()
+            statusMsgFlow.value = "Seluruh progress belajar & pemetaan BKT direset ke 0%. Kamu bisa mulai ulang dari awal."
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                onDone?.invoke()
+            }
+        }
+    }
+
+    fun openScratchpad(
+        prompt: String,
+        problemKey: String = prompt,
+        expectedAnswer: String? = null,
+        solutionSteps: List<String> = emptyList(),
+        onComplete: (ScratchpadAnalysisResult) -> Unit
+    ) {
+        _scratchpadRequest.value = ScratchpadRequest(
+            problemKey = problemKey,
+            prompt = prompt,
+            expectedAnswer = expectedAnswer,
+            solutionSteps = solutionSteps,
+            onComplete = onComplete
+        )
     }
 
     fun closeScratchpad() {
@@ -603,16 +751,23 @@ class MainViewModel(
                 curState.schedules,
                 ZonedDateTime.now(WibTimeConverter.WIB_ZONE)
             ) != null
-        val effectiveBlockApps = if (isBreak) false else (blockApps ?: inStudySchedule)
+        // Never auto-latch ACTIVE_BLOCK_APPS just because timer started inside a schedule:
+        // SCHEDULE_ACTIVE already locks during the schedule window and automatically unlocks when the schedule ends.
+        val effectiveBlockApps = if (isBreak) false else (blockApps ?: false)
 
         FocusTimerForegroundService.start(context, title, category, linkedId, mode, minutes, effectiveBlockApps)
         refreshPermissionsAndApps()
         val perms = permissionsFlow.value
         statusMsgFlow.value = when {
             isBreak -> "Timer istirahat dimulai ($minutes menit). Aplikasi tidak diblokir."
-            !effectiveBlockApps -> "Belajar Tambahan berjalan ($minutes menit). Di luar jam belajar, aplikasi bebas."
-            perms.accessibility && perms.overlay -> "Jam Belajar / Focus Shield Aktif: sosmed & game dikunci otomatis (WhatsApp, AI, Chrome & YouTube tetap terbuka)."
-            else -> "Timer Fokus berjalan. Aktifkan Izin Aksesibilitas & Overlay di App Blocker agar sosmed terkunci saat jam belajar."
+            effectiveBlockApps && perms.accessibility && perms.overlay ->
+                "Sesi fokus terkunci ($minutes menit): sosmed & game dikunci selama sesi ini."
+            inStudySchedule && perms.accessibility && perms.overlay ->
+                "Jam Belajar aktif ($minutes menit): sosmed terkunci selama jadwal belajar dan otomatis terbuka saat jam belajar selesai."
+            !effectiveBlockApps && !inStudySchedule ->
+                "Belajar Tambahan berjalan ($minutes menit). Di luar jam belajar, aplikasi tetap bebas."
+            else ->
+                "Timer Fokus berjalan. Aktifkan Izin Aksesibilitas & Overlay di App Blocker agar blokir jadwal berjalan."
         }
     }
 
@@ -1020,11 +1175,15 @@ class MainViewModel(
             statusMsgFlow.value = "Blok masih terkunci. ${skill.nextLevelRequirementText}."
             return
         }
+        val canMarkProven = skill == null || skill.unlockedLevel >= 3
         val next = when (node.stage) {
             "UNSTARTED" -> "LEARNED"
             "LEARNED" -> "PRACTICED"
-            "PRACTICED" -> "PROVEN"
+            "PRACTICED" -> if (canMarkProven) "PROVEN" else "UNSTARTED"
             else -> "UNSTARTED"
+        }
+        if (node.stage == "PRACTICED" && !canMarkProven) {
+            statusMsgFlow.value = "Status PROVEN terbuka otomatis setelah kamu menuntaskan Lv 1 dan Lv 2 di blok ini."
         }
         viewModelScope.launch(Dispatchers.IO) {
             db.masteryDao().update(node.copy(stage = next, proofNote = proofNote))
@@ -1118,7 +1277,7 @@ class MainViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val persistable = updatedBlocks
                 .filter { it.category != "DIAGNOSTIC" }
-                .map { it.copy(dayOfWeek = dayOfWeek) }
+                .map { it.copy(dayOfWeek = dayOfWeek, autoBlockApps = it.isEnabled) }
             if (persistable.isNotEmpty()) {
                 db.scheduleDao().upsertAll(persistable)
             }

@@ -15,6 +15,12 @@ data class ScratchpadTelemetry(
     val candidateAnswer: String? = null
 )
 
+data class StepAuditResult(
+    val summary: String,
+    val issues: List<String> = emptyList(),
+    val verifiedEquations: Int = 0
+)
+
 /**
  * Pure geometry + OCR line analyzer for handwritten math/physics steps.
  * Uses zoom-independent stroke height clustering (instead of fixed pixel gaps)
@@ -181,5 +187,94 @@ object ScratchpadAnalyzer {
             }
         }
         return null
+    }
+
+    /**
+     * Local offline multi-line equation verifier.
+     * Checks numeric equality across '=' chains, detects sign flips against target answer,
+     * and flags missing intermediate steps without needing network access.
+     */
+    fun auditDerivationLines(
+        lines: List<String>,
+        expectedAnswer: String? = null,
+        solutionSteps: List<String> = emptyList()
+    ): StepAuditResult {
+        val cleaned = normalizeMathOcr(lines)
+        if (cleaned.isEmpty()) {
+            return StepAuditResult(
+                summary = "Belum ada persamaan terbaca OCR. Tulis angka/simbol lebih tegak atau pakai Bedah AI Vision untuk tulisan sambung."
+            )
+        }
+
+        val issues = mutableListOf<String>()
+        var verifiedEq = 0
+
+        cleaned.forEachIndexed { idx, line ->
+            if (line.contains("=")) {
+                val parts = line.split("=").map { it.trim() }.filter { it.isNotBlank() }
+                for (i in 0 until parts.lastIndex) {
+                    val leftRaw = parts[i]
+                    val rightRaw = parts[i + 1]
+                    // Only verify purely numeric expressions (no free algebraic variables like x, y, t)
+                    val hasFreeVarLeft = Regex("[a-zA-Z]").containsMatchIn(
+                        leftRaw.replace(Regex("(?i)\\b(sqrt|sin|cos|tan|log|ln|pi)\\b"), "")
+                    )
+                    val hasFreeVarRight = Regex("[a-zA-Z]").containsMatchIn(
+                        rightRaw.replace(Regex("(?i)\\b(sqrt|sin|cos|tan|log|ln|pi)\\b"), "")
+                    )
+                    if (!hasFreeVarLeft && !hasFreeVarRight) {
+                        val lv = AnswerEvaluator.parseMathNumber(leftRaw)
+                        val rv = AnswerEvaluator.parseMathNumber(rightRaw)
+                        if (lv != null && rv != null) {
+                            val tol = maxOf(0.02, abs(lv) * 0.015)
+                            if (abs(lv - rv) > tol) {
+                                issues.add("Baris ${idx + 1} ('$line'): ruas kiri (${formatShort(lv)}) tidak sama dengan ruas kanan (${formatShort(rv)}).")
+                            } else {
+                                verifiedEq++
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val candidate = extractCandidateAnswer(cleaned)
+        val candNum = candidate?.let { AnswerEvaluator.parseMathNumber(it) }
+        val expNum = expectedAnswer?.let { AnswerEvaluator.parseMathNumber(it) }
+        if (candNum != null && expNum != null) {
+            val tol = maxOf(0.02, abs(expNum) * 0.015)
+            when {
+                abs(candNum - expNum) <= tol -> {
+                    // Matches target cleanly
+                }
+                abs(candNum + expNum) <= tol && abs(expNum) > 0.001 -> {
+                    issues.add("Tanda minus terbalik di baris akhir (terbaca $candidate). Cek ulang perpindahan ruas atau perkalian negatif.")
+                }
+                else -> {
+                    issues.add("Nilai akhir coretan ($candidate) belum cocok dengan target. Periksa kembali substitusi pada baris terakhir.")
+                }
+            }
+        }
+
+        if (cleaned.size < 2 && solutionSteps.size >= 3) {
+            issues.add("Baru terbaca ${cleaned.size} baris; tulis langkah perantara di baris terpisah agar sumber error mudah dilacak.")
+        }
+
+        val summary = when {
+            issues.isNotEmpty() -> issues.first()
+            verifiedEq > 0 -> "$verifiedEq persamaan numerik di coretan konsisten & rapi."
+            candidate != null -> "Terbaca ${cleaned.size} baris langkah dengan kandidat hasil $candidate."
+            else -> "Terbaca ${cleaned.size} baris catatan. Tulis tanda '=' pada hasil akhir agar nilai terbaca otomatis."
+        }
+        return StepAuditResult(summary = summary, issues = issues, verifiedEquations = verifiedEq)
+    }
+
+    private fun formatShort(v: Double): String {
+        val rounded = kotlin.math.round(v * 100.0) / 100.0
+        return if (abs(rounded - rounded.toLong().toDouble()) < 1e-6) {
+            rounded.toLong().toString()
+        } else {
+            rounded.toString()
+        }
     }
 }
