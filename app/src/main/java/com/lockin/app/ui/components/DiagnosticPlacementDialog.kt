@@ -25,8 +25,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.lockin.app.R
 import com.lockin.app.domain.DiagnosticAssessmentEngine
 import com.lockin.app.domain.DiagnosticResultSummary
+import com.lockin.app.domain.LearnerConfidence
 import com.lockin.app.ui.theme.LockInColors
 
 @Composable
@@ -49,9 +52,24 @@ fun DiagnosticPlacementDialog(
     // Steps 0..3 = 4 STEM probes, 4 = Academic Writing, 5 = Speaking Calibration, 6 = Blueprint Summary
     var step by remember { mutableIntStateOf(0) }
     val stemAnswers = remember { mutableStateMapOf<String, String>() }
+    val stemConfidences = remember { mutableStateMapOf<String, LearnerConfidence>() }
+    val stemDurationsSec = remember { mutableStateMapOf<String, Int>() }
+    var stepEnteredMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var writingDraft by remember { mutableStateOf("") }
-    var speakingLevelIdx by remember { mutableIntStateOf(0) }
+    var speakingLevelIdx by remember { mutableIntStateOf(1) }
     var summary by remember { mutableStateOf<DiagnosticResultSummary?>(null) }
+
+    LaunchedEffect(step) {
+        stepEnteredMs = System.currentTimeMillis()
+    }
+
+    fun recordCurrentStemDuration() {
+        if (step in 0..3) {
+            val pId = DiagnosticAssessmentEngine.stemProbes.getOrNull(step)?.id ?: return
+            val delta = ((System.currentTimeMillis() - stepEnteredMs) / 1000L).toInt().coerceAtLeast(1)
+            stemDurationsSec[pId] = (stemDurationsSec[pId] ?: 0) + delta
+        }
+    }
 
     BackHandler {
         if (step in 1..5) step -= 1 else onDismiss()
@@ -129,20 +147,33 @@ fun DiagnosticPlacementDialog(
                 if (step < 5) {
                     LiquidGlassButton(
                         onClick = {
+                            recordCurrentStemDuration()
                             if (step in 0..3) {
                                 val pId = DiagnosticAssessmentEngine.stemProbes.getOrNull(step)?.id
-                                if (pId != null) stemAnswers.remove(pId)
+                                if (pId != null) {
+                                    stemAnswers.remove(pId)
+                                    stemConfidences[pId] = LearnerConfidence.NO_CLUE
+                                }
                             } else if (step == 4) {
                                 writingDraft = ""
                             }
                             step += 1
                         },
-                        modifier = Modifier.weight(0.32f)
+                        modifier = Modifier.weight(0.42f)
                     ) {
-                        Text("Lewati", color = LockInColors.Muted, fontWeight = FontWeight.Medium)
+                        Text("No Clue / Lewati", color = LockInColors.Muted, fontWeight = FontWeight.Medium)
                     }
                     LiquidGlassPrimaryButton(
-                        onClick = { step += 1 },
+                        onClick = {
+                            recordCurrentStemDuration()
+                            if (step in 0..3) {
+                                val pId = DiagnosticAssessmentEngine.stemProbes.getOrNull(step)?.id
+                                if (pId != null && stemConfidences[pId] == null) {
+                                    stemConfidences[pId] = if (stemAnswers[pId].isNullOrBlank()) LearnerConfidence.SKIPPED else LearnerConfidence.CONFIDENT
+                                }
+                            }
+                            step += 1
+                        },
                         modifier = Modifier.weight(0.42f)
                     ) {
                         Text("Lanjut", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
@@ -153,7 +184,9 @@ fun DiagnosticPlacementDialog(
                             val res = DiagnosticAssessmentEngine.evaluateDiagnostic(
                                 stemAnswers = stemAnswers.toMap(),
                                 writingDraft = writingDraft,
-                                speakingLevelIndex = speakingLevelIdx
+                                speakingLevelIndex = speakingLevelIdx,
+                                stemConfidences = stemConfidences.toMap(),
+                                stemDurationsSec = stemDurationsSec.toMap()
                             )
                             summary = res
                             step = 6
@@ -198,11 +231,55 @@ fun DiagnosticPlacementDialog(
                             )
                             OutlinedTextField(
                                 value = stemAnswers[probe.id].orEmpty(),
-                                onValueChange = { stemAnswers[probe.id] = it },
+                                onValueChange = {
+                                    stemAnswers[probe.id] = it
+                                    if (it.isNotBlank() && stemConfidences[probe.id] == LearnerConfidence.NO_CLUE) {
+                                        stemConfidences[probe.id] = LearnerConfidence.UNSURE
+                                    }
+                                },
                                 label = { Text("Jawabanmu (angka, pecahan, atau kalimat)") },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)
                             )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "Seberapa yakin kamu dengan materi ini? (penting agar sistem bedakan lupa, ragu, atau belum pernah belajar)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LockInColors.Muted
+                            )
+                            val pickedConf = stemConfidences[probe.id] ?: LearnerConfidence.CONFIDENT
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    LearnerConfidence.CONFIDENT to "Yakin",
+                                    LearnerConfidence.UNSURE to "Ragu / Ga Pede",
+                                    LearnerConfidence.NO_CLUE to "Belum Pernah"
+                                ).forEach { (c, lbl) ->
+                                    val sel = pickedConf == c
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (sel) LockInColors.AccentBg else LockInColors.Bg)
+                                            .border(1.dp, if (sel) LockInColors.Accent else LockInColors.Hairline, RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                stemConfidences[probe.id] = c
+                                                if (c == LearnerConfidence.NO_CLUE) stemAnswers.remove(probe.id)
+                                            }
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = lbl,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (sel) LockInColors.AccentHi else LockInColors.Muted,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -250,9 +327,10 @@ fun DiagnosticPlacementDialog(
                                 color = LockInColors.Ink
                             )
                             val choices = listOf(
-                                Triple(0, "Masih terbata-bata & banyak 'hmm / eee'", "Sistem akan membuka panduan 3 langkah + Jembatan Anti-Hmm penuh saat latihan Speaking."),
-                                Triple(1, "Bisa pelan-pelan kalau ada kerangka", "Sistem melatih kelancaran transisi & variasi intonasi secara bertahap."),
-                                Triple(2, "Sudah cukup lancar tanpa jeda panjang", "Sistem langsung mendorong ke simulasi IELTS Part 3 & wawancara teknis.")
+                                Triple(0, "Belum pernah / No clue bicara akademik Inggris", "Sistem membuka Mode Terpandu Penuh: mulai baca lantang kerangka 3 baris pendek 15-20 detik dulu."),
+                                Triple(1, "Tahu jawabannya, tapi grogi / ga pede & banyak 'hmm/eee'", "Sistem melatih refleks percaya diri: Silent Breath Reset + frasa jembatan anti-hmm."),
+                                Triple(2, "Bisa pelan-pelan kalau ada kerangka", "Sistem mendorong kelancaran transisi & variasi intonasi F0 secara bertahap."),
+                                Triple(3, "Sudah cukup lancar tanpa jeda panjang", "Sistem langsung mendorong ke simulasi IELTS Part 3 & wawancara teknis Band 7+.")
                             )
                             choices.forEach { (idx, title, desc) ->
                                 val selected = speakingLevelIdx == idx
@@ -292,13 +370,29 @@ fun DiagnosticPlacementDialog(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("HASIL PER SECTION", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
                                 res.stemResults.forEach { (probe, eval) ->
+                                    val pillLabel = when (eval.confidenceQuad) {
+                                        "YAKIN_BENAR" -> "Yakin & Benar"
+                                        "RAGU_TAPI_BENAR" -> "Tahu (Ga Pede)"
+                                        "YAKIN_TAPI_SALAH" -> "Miskonsepsi"
+                                        "BELUM_PERNAH" -> "Belum Pernah"
+                                        "KOSONG" -> "Belum Dijawab"
+                                        else -> if (eval.isCorrect) "Benar" else "Mulai Pondasi"
+                                    }
+                                    val pillFg = when (eval.confidenceQuad) {
+                                        "YAKIN_BENAR" -> LockInColors.Good
+                                        "RAGU_TAPI_BENAR" -> LockInColors.ShortBreak
+                                        "YAKIN_TAPI_SALAH" -> LockInColors.Urgent
+                                        else -> LockInColors.AccentHi
+                                    }
+                                    val pillBg = when (eval.confidenceQuad) {
+                                        "YAKIN_BENAR" -> LockInColors.GoodBg
+                                        "RAGU_TAPI_BENAR" -> LockInColors.ShortBreakBg
+                                        "YAKIN_TAPI_SALAH" -> LockInColors.UrgentBg
+                                        else -> LockInColors.AccentBg
+                                    }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text(probe.problem.topicLabel, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink)
-                                        StatusPill(
-                                            text = if (eval.isCorrect) "Kuat" else "Mulai Pondasi",
-                                            fg = if (eval.isCorrect) LockInColors.Good else LockInColors.AccentHi,
-                                            bg = if (eval.isCorrect) LockInColors.GoodBg else LockInColors.AccentBg
-                                        )
+                                        Text(probe.problem.topicLabel, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Ink, modifier = Modifier.weight(1f))
+                                        StatusPill(text = pillLabel, fg = pillFg, bg = pillBg)
                                     }
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -312,6 +406,28 @@ fun DiagnosticPlacementDialog(
                                         fg = LockInColors.ShortBreak,
                                         bg = LockInColors.ShortBreakBg
                                     )
+                                }
+                            }
+                        }
+
+                        if (res.microFindings.isNotEmpty()) {
+                            BentoTile {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("TEMUAN DETAIL & ADAPTASI AWAL", style = MaterialTheme.typography.labelSmall, color = LockInColors.Accent)
+                                    res.microFindings.forEach { item ->
+                                        Text("• $item", style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (res.targetGapAdvice.isNotEmpty()) {
+                            BentoTile {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("ROADMAP TARGET NILAI", style = MaterialTheme.typography.labelSmall, color = LockInColors.ShortBreak)
+                                    res.targetGapAdvice.forEach { line ->
+                                        Text("-> $line", style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
+                                    }
                                 }
                             }
                         }

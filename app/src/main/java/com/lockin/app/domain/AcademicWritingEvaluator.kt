@@ -46,7 +46,9 @@ data class AcademicWritingEvaluation(
     val grammarErrorFlags: List<String> = emptyList(),
     val strengths: List<String>,
     val revisionActions: List<String>,
-    val passedTarget: Boolean
+    val passedTarget: Boolean,
+    val microInefficiencies: List<String> = emptyList(),
+    val targetBandRoadmap: List<String> = emptyList()
 )
 
 /**
@@ -629,6 +631,39 @@ object AcademicWritingEvaluator {
         }
 
         val passed = wordCount >= (effectiveTarget * 0.85).toInt() && overall >= 65
+        val microIneffs = buildList {
+            subSkills.filter { it.status == "CUKUP" }.forEach { s ->
+                add("${s.title} (${s.metricLabel}): ${s.diagnosis}")
+            }
+            val longestSent = sentLengths.maxOrNull() ?: 0
+            if (longestSent >= 32) {
+                add("Ada kalimat sangat panjang ($longestSent kata); pecah menjadi 2 kalimat agar lebih jernih dan bebas run-on.")
+            }
+            if (complexRatio in 0.25..0.39) {
+                add("Rasio complex sentences ${(complexRatio * 100).roundToInt()}% sudah lumayan, tapi untuk Band 7.0+ dorong ke >=40%.")
+            }
+            if (repeatedWords.isEmpty() && awlHits.size in 2..3) {
+                add("Kosakata akademik baru ${awlHits.size} istilah; tambah 2-3 istilah presisi ('mitigate', 'empirical', 'consequently').")
+            }
+        }.distinct().take(4)
+
+        val roadmap = buildList {
+            if (estimatedBand < 6.5) {
+                val urgent = subSkills.filter { it.status == "KURANG" }.take(2).joinToString(" & ") { it.title }
+                    .ifBlank { "panjang kata >=$effectiveTarget & 0 kontraksi informal" }
+                add("Untuk naik ke Band 6.5: bereskan $urgent dan pisahkan paragraf dengan struktur jelas.")
+            } else {
+                add("Target minimal Band 6.5 sudah aman (~Band $estimatedBand).")
+            }
+            if (estimatedBand < 7.5) {
+                val polish = subSkills.filter { it.status != "KUAT" }.take(2).joinToString(" & ") { it.title }
+                    .ifBlank { "complex sentences >=40%, 3/4 jenis konektor, dan hedging akademik" }
+                add("Untuk tembus Band 7.0-7.5 (IELTS / Paper Riset): optimalkan $polish tanpa pengulangan kata.")
+            } else {
+                add("Kualitas tulisan setara Band 7.5+! Latih menulis di bawah tekanan waktu 20-35 menit tanpa phrasebank.")
+            }
+        }
+
         return AcademicWritingEvaluation(
             wordCount = wordCount,
             sentenceCount = sentenceCount,
@@ -650,7 +685,9 @@ object AcademicWritingEvaluator {
             grammarErrorFlags = grammarErrors,
             strengths = strengths,
             revisionActions = actions,
-            passedTarget = passed
+            passedTarget = passed,
+            microInefficiencies = microIneffs,
+            targetBandRoadmap = roadmap
         )
     }
 

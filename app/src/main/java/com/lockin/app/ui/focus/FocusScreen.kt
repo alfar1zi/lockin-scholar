@@ -65,6 +65,7 @@ import com.lockin.app.data.local.OralDrillRecordingEntity
 import com.lockin.app.domain.AcademicWritingEvaluation
 import com.lockin.app.domain.AcademicWritingEvaluator
 import com.lockin.app.domain.AppBlockerRuleEvaluator
+import com.lockin.app.domain.LearnerConfidence
 import com.lockin.app.domain.MasteryLevel
 import com.lockin.app.domain.PracticeAndPromptGenerator
 import com.lockin.app.domain.WibTimeConverter
@@ -198,8 +199,11 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
     var showHintSheet by remember { mutableStateOf(false) }
     var showQuizTopicSheet by remember { mutableStateOf(false) }
     var lastAnswerCorrect by remember(currentQuiz.id, quizNonce) { mutableStateOf<Boolean?>(null) }
+    var quizConfidence by remember(currentQuiz.id, quizNonce) { mutableStateOf(LearnerConfidence.CONFIDENT) }
     var hintLevel by remember(currentQuiz.id, quizNonce) {
-        mutableIntStateOf(if (isBeginnerStage || activeQuizSkill?.remedialModeActive == true || effectiveQuizLevel == 1) 1 else 0)
+        mutableIntStateOf(
+            if (isBeginnerStage || activeQuizSkill?.remedialModeActive == true || activeQuizSkill?.needsConceptIntro == true || effectiveQuizLevel == 1) 1 else 0
+        )
     }
     var lastCanvasResult by remember(currentQuiz.id, quizNonce) { mutableStateOf<ScratchpadAnalysisResult?>(null) }
 
@@ -833,9 +837,15 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (sk.remedialModeActive) "Mode Remedial · Kuatkan pondasi dulu" else sk.nextLevelRequirementText,
+                                        text = when {
+                                            sk.needsConceptIntro -> "Mode Fondasi Nol (Belum Pernah) · Hint 1 dibuka otomatis"
+                                            sk.hasHiddenMisconception -> "Miskonsepsi terdeteksi · Cek tanda & rumus perlahan"
+                                            sk.confidenceGapDetected -> "Confidence Gap · Latih 2 soal tanpa Hint biar makin pede"
+                                            sk.remedialModeActive -> "Mode Remedial · Kuatkan pondasi dulu"
+                                            else -> sk.nextLevelRequirementText
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (sk.remedialModeActive) LockInColors.Amber else LockInColors.Muted,
+                                        color = if (sk.remedialModeActive || sk.hasHiddenMisconception || sk.needsConceptIntro) LockInColors.Amber else LockInColors.Muted,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
@@ -903,32 +913,87 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
 
                         OutlinedTextField(
                             value = quizAnswerInput,
-                            onValueChange = { quizAnswerInput = it },
+                            onValueChange = {
+                                quizAnswerInput = it
+                                if (it.isNotBlank() && quizConfidence == LearnerConfidence.NO_CLUE) {
+                                    quizConfidence = LearnerConfidence.UNSURE
+                                }
+                            },
                             label = { Text("Jawaban") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp)
                         )
 
+                        // Calm 3-pill confidence / zero-clue selector so the engine detects "tahu tapi ga pede" & "no clue"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                LearnerConfidence.CONFIDENT to "Yakin",
+                                LearnerConfidence.UNSURE to "Ragu / Ga Pede",
+                                LearnerConfidence.NO_CLUE to "No Clue"
+                            ).forEach { (conf, label) ->
+                                val selected = quizConfidence == conf
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) LockInColors.AccentBg else LockInColors.Bg)
+                                        .border(
+                                            0.75.dp,
+                                            if (selected) LockInColors.Accent else LockInColors.Hairline,
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable {
+                                            quizConfidence = conf
+                                            if (conf == LearnerConfidence.NO_CLUE) quizAnswerInput = ""
+                                        }
+                                        .padding(vertical = 7.dp, horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) LockInColors.AccentHi else LockInColors.Muted,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             LiquidGlassButton(
                                 onClick = { showSolutionSheet = true },
-                                modifier = Modifier.weight(0.42f).height(48.dp)
+                                modifier = Modifier.weight(0.40f).height(48.dp)
                             ) {
                                 Text("Langkah", color = LockInColors.Ink, fontWeight = FontWeight.SemiBold)
                             }
                             LiquidGlassPrimaryButton(
                                 onClick = {
                                     val dur = elapsedQuizSec.coerceAtLeast(1)
-                                    val ok = vm.submitPracticeAnswer(currentQuiz, quizAnswerInput, dur, lastCanvasResult)
+                                    val ok = vm.submitPracticeAnswer(
+                                        problem = currentQuiz,
+                                        userAnswer = quizAnswerInput,
+                                        durationSeconds = dur,
+                                        canvasAnalysis = lastCanvasResult,
+                                        confidence = quizConfidence,
+                                        hintsUsed = hintLevel
+                                    )
                                     lastAnswerCorrect = ok
                                     if (ok) quizAnswerInput = ""
                                     showSolutionSheet = true
                                 },
-                                enabled = quizAnswerInput.isNotBlank(),
-                                modifier = Modifier.weight(0.58f).height(48.dp)
+                                enabled = quizAnswerInput.isNotBlank() || quizConfidence == LearnerConfidence.NO_CLUE,
+                                modifier = Modifier.weight(0.60f).height(48.dp)
                             ) {
-                                Text("Periksa", color = LockInColors.OnAccent, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = if (quizConfidence == LearnerConfidence.NO_CLUE && quizAnswerInput.isBlank()) "Catat No Clue & Pelajari" else "Periksa",
+                                    color = LockInColors.OnAccent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
@@ -1216,6 +1281,36 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                     StatusPill("Band ~${audit.estimatedBand} · ${audit.overallScore}/100")
                 }
                 Text(audit.summaryAdvice, style = MaterialTheme.typography.bodyMedium, color = LockInColors.Muted)
+                if (audit.microInefficiencies.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LockInColors.SurfaceAlt)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Detail Halus (Bisa Lebih Efektif)", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
+                        audit.microInefficiencies.forEach { note ->
+                            Text("• $note", style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                        }
+                    }
+                }
+                if (audit.targetBandRoadmap.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LockInColors.AccentBg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Target Band Roadmap", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
+                        audit.targetBandRoadmap.forEach { step ->
+                            Text("-> $step", style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                        }
+                    }
+                }
                 audit.subSkills.forEach { sub ->
                     Column(
                         modifier = Modifier
@@ -1365,8 +1460,15 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Pembahasan", style = MaterialTheme.typography.titleLarge, color = LockInColors.Ink)
                     lastAnswerCorrect?.let { ok ->
+                        val quadLabel = when (lastPracticeEval?.confidenceQuad) {
+                            "RAGU_TAPI_BENAR" -> "Benar (Kurang Pede)"
+                            "YAKIN_TAPI_SALAH" -> "Miskonsepsi"
+                            "BELUM_PERNAH" -> "Fondasi Nol"
+                            "KOSONG" -> "Belum Dijawab"
+                            else -> if (ok) "Benar" else "Perlu Ulang"
+                        }
                         StatusPill(
-                            text = if (ok) "Benar" else "Perlu Ulang",
+                            text = quadLabel,
                             fg = if (ok) LockInColors.Good else LockInColors.Urgent,
                             bg = if (ok) LockInColors.GoodBg else LockInColors.UrgentBg
                         )
@@ -1425,6 +1527,27 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                             )
                         }
                         Text(ev.diagnosticFeedback, style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                        if (ev.processInefficiencies.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Catatan Detail Proses:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LockInColors.AccentHi,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            ev.processInefficiencies.forEach { pNote ->
+                                Text("• $pNote", style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                            }
+                        }
+                        if (ev.nextTargetPrescription.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Aksi Berikutnya: ${ev.nextTargetPrescription}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LockInColors.Muted,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
                 currentQuiz.solutionSteps.forEachIndexed { idx, step ->
@@ -1554,6 +1677,36 @@ fun FocusScreen(state: MainUiState, vm: MainViewModel) {
                     }
                 }
 
+                if (ev.microInefficiencies.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LockInColors.SurfaceAlt)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Detail Halus (Bisa Lebih Efektif)", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
+                        ev.microInefficiencies.forEach { note ->
+                            Text("• $note", style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                        }
+                    }
+                }
+                if (ev.targetBandRoadmap.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LockInColors.AccentBg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Target Band Roadmap", style = MaterialTheme.typography.labelMedium, color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
+                        ev.targetBandRoadmap.forEach { step ->
+                            Text("-> $step", style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                        }
+                    }
+                }
                 ev.subSkills.forEach { sub ->
                     Column(
                         modifier = Modifier

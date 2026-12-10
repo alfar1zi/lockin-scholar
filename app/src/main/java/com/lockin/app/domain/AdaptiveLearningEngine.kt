@@ -56,7 +56,10 @@ data class SkillMasteryState(
     val remedialModeActive: Boolean = false,
     val blockClearedForNext: Boolean = false,
     val nextLevelRequirementText: String = "",
-    val missingPrerequisiteId: String? = null
+    val missingPrerequisiteId: String? = null,
+    val needsConceptIntro: Boolean = false,
+    val confidenceGapDetected: Boolean = false,
+    val hasHiddenMisconception: Boolean = false
 )
 
 data class AdaptiveLearningPlan(
@@ -234,11 +237,28 @@ object AdaptiveLearningEngine {
                 else -> "SIAP PUSH"
             }
 
+            val nodeAtts = attemptsByNode[node.id].orEmpty().sortedBy { it.createdAtEpoch }
+            val latestNonDiag = nodeAtts.filter { it.difficulty != "DIAGNOSTIC" }
+            val needsConceptIntro = nodeAtts.any { it.errorTag == "BELUM_PERNAH" } &&
+                latestNonDiag.count { it.isCorrect } < 2
+            val confidenceGap = nodeAtts.takeLast(4).any {
+                it.errorTag == "RAGU_TAPI_BENAR" || it.errorTag == "BENAR_PAKAI_HINT" || it.recognizedWorkflowNote.contains("QUAD:RAGU_TAPI_BENAR")
+            }
+            val hiddenMiscon = nodeAtts.takeLast(3).any {
+                !it.isCorrect && it.recognizedWorkflowNote.contains("QUAD:YAKIN_TAPI_SALAH")
+            }
+
             val reason = when {
                 !prereqsMet && node.id == "phys_mext_core" ->
                     "Terkunci: selesaikan Lv 1 (Fondasi) pada $missingPrereqTitle dulu agar aljabar fisika lancar."
                 !prereqsMet ->
                     "Terkunci: luluskan $missingPrereqTitle sampai Lv 2 (Terapan, BKT >=65%) dulu untuk naik blok."
+                needsConceptIntro ->
+                    "Mode Fondasi Nol: materi ini ditandai 'Belum Pernah / No Clue'. Buka Hint 1-3 + baca langkah dasar sebelum mengerjakan mandiri."
+                hiddenMiscon ->
+                    "Miskonsepsi Tersembunyi: kamu sempat yakin tapi salah di sini. Ulang 2 soal pola ini dengan cek tanda/rumus eksplisit."
+                confidenceGap && effPct >= 48 ->
+                    "Confidence Gap (Tahu tapi Ga Pede): jawabanmu benar namun masih ragu/pakai Hint. Kerjakan 2 soal mandiri tanpa Hint + jelaskan lisan 15d."
                 lvl.remedialActive ->
                     "Mode Remedial Aktif: 2 kesalahan berturut terdeteksi. Kuatkan 2 soal di ${MasteryLevel.fromLevel(lvl.recommendedLevel).fullLabel} dulu."
                 status == "BELUM DIUKUR" ->
@@ -270,13 +290,16 @@ object AdaptiveLearningEngine {
                 recommendedLevel = if (prereqsMet) lvl.recommendedLevel else 1,
                 levelProgressCorrect = lvl.progressAtCurrent,
                 levelTargetCorrect = lvl.targetForNext,
-                remedialModeActive = prereqsMet && lvl.remedialActive,
+                remedialModeActive = prereqsMet && (lvl.remedialActive || hiddenMiscon),
                 blockClearedForNext = lvl.blockCleared,
                 nextLevelRequirementText = if (!prereqsMet) {
                     if (node.id == "phys_mext_core") "Buka dengan lulus Lv 1 $missingPrereqTitle"
                     else "Buka dengan lulus Lv 1-2 $missingPrereqTitle"
                 } else lvl.requirementText,
-                missingPrerequisiteId = blockingPrereqId
+                missingPrerequisiteId = blockingPrereqId,
+                needsConceptIntro = needsConceptIntro,
+                confidenceGapDetected = confidenceGap,
+                hasHiddenMisconception = hiddenMiscon
             )
         }
 
@@ -540,10 +563,18 @@ object AdaptiveLearningEngine {
         var hasNonDiagnosticAttempt = false
         for (att in attemptsOldestFirst) {
             val isDiagnostic = att.difficulty == "DIAGNOSTIC"
-            val isSkipped = att.errorTag == "BELUM_TAHU" || att.errorTag == "KOSONG"
+            val isZeroExposure = att.errorTag == "BELUM_PERNAH"
+            val isSkipped = att.errorTag == "BELUM_TAHU" || att.errorTag == "KOSONG" || isZeroExposure
+            val isUnsureCorrect = att.errorTag == "RAGU_TAPI_BENAR" || att.errorTag == "BENAR_PAKAI_HINT"
+            val isHiddenMiscon = !att.isCorrect && att.recognizedWorkflowNote.contains("QUAD:YAKIN_TAPI_SALAH")
             val isWriting = att.nodeId == "eng_writing_academic" || att.nodeId == "eng_academic_writing"
             if (!isDiagnostic) hasNonDiagnosticAttempt = true
 
+            if (isZeroExposure && !hasNonDiagnosticAttempt) {
+                pL = minOf(pL, 0.12)
+                prevEpoch = att.createdAtEpoch
+                continue
+            }
             if (isDiagnostic && isSkipped) {
                 if (!hasNonDiagnosticAttempt) pL = minOf(pL, 0.14)
                 prevEpoch = att.createdAtEpoch
@@ -552,10 +583,12 @@ object AdaptiveLearningEngine {
 
             val pGuess = when {
                 isDiagnostic -> 0.25
+                isUnsureCorrect -> 0.18
                 isWriting -> 0.05
                 else -> 0.08
             }
             val pSlip = when {
+                isHiddenMiscon -> 0.05 // Confident-yet-wrong is a true misconception, not a careless slip
                 isDiagnostic -> 0.12
                 att.errorTag == "SALAH_TANDA" || att.errorTag == "TERBURU_BURU" -> 0.18
                 att.errorTag == "SELISIH_HITUNG" -> 0.15
@@ -565,6 +598,7 @@ object AdaptiveLearningEngine {
                 isDiagnostic -> 0.0
                 isSkipped -> 0.0
                 isWriting -> if (att.isCorrect) 0.18 else 0.06
+                isUnsureCorrect -> 0.09
                 att.isCorrect && att.durationSeconds <= 55 && att.scratchpadErases < 3 -> 0.20
                 att.isCorrect -> 0.13
                 else -> 0.03

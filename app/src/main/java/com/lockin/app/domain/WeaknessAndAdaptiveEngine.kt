@@ -13,6 +13,13 @@ data class DimensionScore(
     val finding: String
 )
 
+data class TargetScoreRoadmap(
+    val targetName: String,
+    val currentEstimate: String,
+    val nextMilestone: String,
+    val topTierPrescription: String
+)
+
 data class WeaknessReport(
     val weakestNodeId: String,
     val weakestNodeTitle: String,
@@ -27,7 +34,9 @@ data class WeaknessReport(
     val totalOralCount: Int,
     val totalQuizCount: Int,
     val avgQuizDurationSec: Int,
-    val accuracyPercent: Int
+    val accuracyPercent: Int,
+    val microInsights: List<String> = emptyList(),
+    val targetScoreRoadmaps: List<TargetScoreRoadmap> = emptyList()
 )
 
 object WeaknessAndAdaptiveEngine {
@@ -198,6 +207,72 @@ object WeaknessAndAdaptiveEngine {
         }
         val avgDur = if (stemAttempts.isEmpty()) 0 else stemAttempts.map { it.durationSeconds }.average().toInt()
 
+        // Cross-check micro-insights: Confidence Gap, Hidden Misconceptions, Unseen Zero-Clue Topics, and Written vs Oral contradictions
+        val microInsights = buildList {
+            val unsureCorrect = sortedAttempts.count { it.errorTag == "RAGU_TAPI_BENAR" || it.recognizedWorkflowNote.contains("QUAD:RAGU_TAPI_BENAR") }
+            val hintDependent = sortedAttempts.count { it.errorTag == "BENAR_PAKAI_HINT" || it.recognizedWorkflowNote.contains("HINTS:2") || it.recognizedWorkflowNote.contains("HINTS:3") }
+            val hiddenMiscon = sortedAttempts.count { !it.isCorrect && it.recognizedWorkflowNote.contains("QUAD:YAKIN_TAPI_SALAH") }
+            val unseenTopics = sortedAttempts
+                .filter { it.errorTag in setOf("BELUM_PERNAH", "BELUM_TAHU", "KOSONG") }
+                .map { it.topicLabel.substringBefore(":").trim() }
+                .distinct()
+
+            if (unsureCorrect >= 1) {
+                add("Confidence Gap (Tahu tapi Ga Pede): kamu menjawab BENAR dengan rasa ragu ${unsureCorrect}x. Konsepnya sudah ada, latih 2 soal solo tanpa Hint + jelaskan 15d di Speaking Lab.")
+            }
+            if (hiddenMiscon >= 1) {
+                add("Miskonsepsi Tersembunyi (Yakin tapi Salah): terdeteksi ${hiddenMiscon}x jawaban salah yang kamu kira yakin benar. Prioritas tertinggi untuk dikoreksi ulang.")
+            }
+            if (hintDependent >= 2) {
+                add("Ketergantungan Hint: ${hintDependent}x soal benar masih memakai >=2 Hint. Sebelum naik ke Lv 3 Tricky, uji 2 soal beruntun dengan 0 Hint.")
+            }
+            if (unseenTopics.isNotEmpty()) {
+                add("Materi Belum Pernah Dipelajari / No Clue (${unseenTopics.take(3).joinToString(", ")}): sistem membuka mode Fondasi Nol (konsep dasar + Hint 1-3 penuh).")
+            }
+
+            val oralAvgScore = sortedOral.map { if (it.overallScore > 0) it.overallScore else it.structureScore }.filter { it > 0 }.average().takeIf { !it.isNaN() } ?: 0.0
+            val writingAvgScore = writingAttempts.map { it.scratchpadStrokes }.filter { it > 0 }.average().takeIf { !it.isNaN() } ?: 0.0
+
+            if (stemAttempts.isNotEmpty() && overallAcc >= 65 && sortedOral.isNotEmpty() && oralAvgScore in 1.0..58.0) {
+                add("Cross-Check Tulis vs Lisan: akurasi hitungan tulismu bagus ($overallAcc%), TAPI penjelasan lisan Inggris masih tertahan (${oralAvgScore.toInt()}/100). Pasangkan tiap soal benar dengan rekaman 20 detik.")
+            }
+            if (sortedOral.isNotEmpty() && oralAvgScore >= 70.0 && writingAttempts.isNotEmpty() && writingAvgScore in 1.0..60.0) {
+                add("Cross-Check Speaking vs Writing: lisan sudah cukup mengalir (${oralAvgScore.toInt()}/100), TAPI tulisan akademik masih di ${writingAvgScore.toInt()}/100. Fokuskan complex sentences & register formal.")
+            }
+            val slowCorrect = stemAttempts.count { it.isCorrect && it.durationSeconds > 55 }
+            if (slowCorrect >= 2) {
+                add("Benar tapi Kurang Efektif: ${slowCorrect}x jawaban benar namun tempo >55 detik. Latih pola shortcut (Vieta, identitas, substitusi cepat) untuk kejar <45d.")
+            }
+        }
+
+        // Concrete Target-Score Roadmaps ("mau nilai segini -> harus gini")
+        val oralBandEst = sortedOral.firstOrNull()?.estimatedBand?.takeIf { it.isNotBlank() }
+            ?: if (sortedOral.isEmpty()) "Belum diuji" else "~${((3.5 + (oralScores.map { it.score }.average() / 100.0) * 4.5) * 2).toInt() / 2.0}"
+        val writingAvg = writingAttempts.map { it.scratchpadStrokes }.filter { it > 0 }.average().takeIf { !it.isNaN() }?.toInt() ?: 0
+        val writingBandEst = if (writingAvg == 0) "Belum diuji" else "~${((4.0 + (writingAvg / 100.0) * 4.0) * 2).toInt() / 2.0}"
+        val debrecenEst = if (stemAttempts.isEmpty()) "Belum diuji" else "$overallAcc% (rata ${avgDur}d/soal)"
+
+        val roadmaps = listOf(
+            TargetScoreRoadmap(
+                targetName = "Ujian Masuk Matematika (SH Debrecen)",
+                currentEstimate = debrecenEst,
+                nextMilestone = "Mau >=60% (Lolos Prep Year): tuntaskan Blok 1-3 sampai Lv 2 (Terapan) dengan 0 salah tanda & akurasi >=70%.",
+                topTierPrescription = "Mau >75% (Langsung Tahun 1 tanpa Prep): lulus Blok 1-4 sampai Lv 3 Tricky, tempo <=45d/soal, dan jelaskan langkah lisan <5d jeda."
+            ),
+            TargetScoreRoadmap(
+                targetName = "IELTS Speaking & Wawancara Teknis",
+                currentEstimate = "Estimasi Band $oralBandEst",
+                nextMilestone = "Mau Band 6.5: nol jeda mati >5d, mulai bicara <=3d, dan gunakan minimal 2 frasa transisi ('First... Because... Therefore...').",
+                topTierPrescription = "Mau Band 7.0-7.5: variasi intonasi F0 >20 Hz, 0 filler 'hmm/eee' panjang, dan jawab Part 3/Oral STEM tanpa melihat kerangka."
+            ),
+            TargetScoreRoadmap(
+                targetName = "IELTS Academic Writing & Abstrak Riset",
+                currentEstimate = "Estimasi Band $writingBandEst",
+                nextMilestone = "Mau Band 6.5: penuhi target kata, 0 kontraksi informal, minimal 2 paragraf terstruktur + 2 complex sentences.",
+                topTierPrescription = "Mau Band 7.0-7.5: complex sentences >=40%, 3/4 jenis konektor (kontras + sebab-akibat), hedging akademik, dan tanpa pengulangan kata."
+            )
+        )
+
         return WeaknessReport(
             weakestNodeId = weakId,
             weakestNodeTitle = weakTitle,
@@ -212,7 +287,9 @@ object WeaknessAndAdaptiveEngine {
             totalOralCount = sortedOral.size,
             totalQuizCount = sortedAttempts.size,
             avgQuizDurationSec = avgDur,
-            accuracyPercent = overallAcc
+            accuracyPercent = overallAcc,
+            microInsights = microInsights,
+            targetScoreRoadmaps = roadmaps
         )
     }
 

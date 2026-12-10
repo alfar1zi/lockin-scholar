@@ -801,4 +801,109 @@ class DetectionAccuracyTest {
             }
         }
     }
+
+    @Test
+    fun confidenceQuadrantsDetectUnsureCorrectHiddenMisconceptionNoClueAndInefficiency() {
+        val prob = PracticeProblem(
+            id = "p_conf",
+            nodeId = "math_b1_algebra",
+            topicLabel = "Aljabar",
+            question = "3x - 7 = 14",
+            expectedNumericAnswer = 7.0,
+            solutionSteps = listOf("3x = 21", "x = 7"),
+            oralEnglishHint = "Add 7 and divide by 3."
+        )
+
+        // 1. Correct but Unsure ("tahu tapi ga pede") + unsimplified expression + 2 hints
+        val unsureOk = AnswerEvaluator.evaluate(
+            problem = prob,
+            userAnswer = "21/3",
+            durationSeconds = 62,
+            canvasErases = 4,
+            confidence = LearnerConfidence.UNSURE,
+            hintsUsed = 2
+        )
+        assertTrue(unsureOk.isCorrect)
+        assertEquals("RAGU_TAPI_BENAR", unsureOk.errorTag)
+        assertEquals("RAGU_TAPI_BENAR", unsureOk.confidenceQuad)
+        assertTrue("Must flag multiple process inefficiencies even when correct", unsureOk.processInefficiencies.size >= 4)
+        assertTrue(unsureOk.nextTargetPrescription.isNotBlank())
+
+        // 2. Confident yet Wrong (hidden misconception!)
+        val miscon = AnswerEvaluator.evaluate(
+            problem = prob,
+            userAnswer = "-7",
+            durationSeconds = 20,
+            confidence = LearnerConfidence.CONFIDENT
+        )
+        assertFalse(miscon.isCorrect)
+        assertEquals("SALAH_TANDA", miscon.errorTag)
+        assertEquals("YAKIN_TAPI_SALAH", miscon.confidenceQuad)
+        assertTrue(miscon.diagnosticFeedback.contains("MISKONSEPSI", ignoreCase = true))
+
+        // 3. No Clue / Belum Pernah (empty answer allowed!)
+        val noClue = AnswerEvaluator.evaluate(
+            problem = prob,
+            userAnswer = "",
+            durationSeconds = 8,
+            confidence = LearnerConfidence.NO_CLUE
+        )
+        assertFalse(noClue.isCorrect)
+        assertEquals("BELUM_PERNAH", noClue.errorTag)
+        assertEquals("BELUM_PERNAH", noClue.confidenceQuad)
+    }
+
+    @Test
+    fun logicEvaluatorAcceptsDeMorganAndSufficientParaphrases() {
+        val deMorgan = PracticeAndPromptGenerator.generateMathOrPhysicsProblem("math_b8_logic", seed = 7L, forcedLevel = 3)
+        assertTrue(AnswerEvaluator.evaluate(deMorgan, "sensor mati atau baterai tidak penuh", 25).isCorrect)
+        assertTrue(AnswerEvaluator.evaluate(deMorgan, "!p || !q", 25).isCorrect)
+        assertFalse(AnswerEvaluator.evaluate(deMorgan, "sensor tidak aktif dan baterai tidak penuh", 25).isCorrect)
+
+        val suff = PracticeAndPromptGenerator.generateMathOrPhysicsProblem("math_b8_logic", seed = 7L, forcedLevel = 4)
+        assertTrue(AnswerEvaluator.evaluate(suff, "syarat cukup", 20).isCorrect)
+        assertFalse(AnswerEvaluator.evaluate(suff, "syarat perlu", 20).isCorrect)
+    }
+
+    @Test
+    fun diagnosticAndWeaknessCrossCheckCaptureConfidenceGapMisconceptionAndTargetRoadmaps() {
+        val now = 2_000_000_000_000L
+        val diag = DiagnosticAssessmentEngine.evaluateDiagnostic(
+            stemAnswers = mapOf(
+                "diag_alg" to "7",      // right, but unsure!
+                "diag_calc" to "99",    // confident, but wrong!
+                "diag_phys" to "",      // no clue!
+                "diag_logic" to "~q -> ~p"
+            ),
+            writingDraft = "Sensors help robots move better. Camera is good. IMU is also good.",
+            speakingLevelIndex = 1,
+            nowEpoch = now,
+            stemConfidences = mapOf(
+                "diag_alg" to LearnerConfidence.UNSURE,
+                "diag_calc" to LearnerConfidence.CONFIDENT,
+                "diag_phys" to LearnerConfidence.NO_CLUE,
+                "diag_logic" to LearnerConfidence.CONFIDENT
+            ),
+            stemDurationsSec = mapOf("diag_alg" to 68, "diag_calc" to 18, "diag_phys" to 5, "diag_logic" to 22)
+        )
+        assertTrue("Diagnostic must flag micro-findings for unsure/no-clue/misconception", diag.microFindings.size >= 3)
+        assertTrue("Diagnostic must output concrete target gap advice", diag.targetGapAdvice.size >= 2)
+        val wrSeed = diag.practiceSeeds.first { it.nodeId == "eng_academic_writing" }
+        assertTrue("Writing diagnostic seed must persist weakTagCodes", wrSeed.recognizedWorkflowNote.contains("WR_"))
+
+        val nodes = listOf(
+            MasteryNodeEntity("math_b1_algebra", "MATH", "SCHOLARSHIP", 1, "Blok 1: Aljabar", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("math_b4_calculus", "MATH", "SCHOLARSHIP", 4, "Blok 4: Kalkulus", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("phys_mext_core", "PHYSICS", "SCHOLARSHIP", 11, "Fisika Dasar", "", 20, 0, 120, 0, "UNSTARTED", "", "[]"),
+            MasteryNodeEntity("eng_academic_writing", "ENGLISH", "SCHOLARSHIP", 11, "Writing", "", 20, 0, 120, 0, "UNSTARTED", "", "[]")
+        )
+        val plan = AdaptiveLearningEngine.computePlan(now, nodes, diag.practiceSeeds, listOf(diag.oralSeed))
+        assertTrue("No-clue Physics must flag needsConceptIntro", plan.skillStates.first { it.nodeId == "phys_mext_core" }.needsConceptIntro)
+        assertTrue("Unsure-correct Algebra must flag confidenceGapDetected", plan.skillStates.first { it.nodeId == "math_b1_algebra" }.confidenceGapDetected)
+        assertTrue("Confident-wrong Calculus must flag hasHiddenMisconception", plan.skillStates.first { it.nodeId == "math_b4_calculus" }.hasHiddenMisconception)
+
+        val report = WeaknessAndAdaptiveEngine.analyze(listOf(diag.oralSeed), diag.practiceSeeds, nodes)
+        assertTrue("WeaknessReport must surface cross-check microInsights", report.microInsights.size >= 3)
+        assertEquals("WeaknessReport must include 3 concrete targetScoreRoadmaps", 3, report.targetScoreRoadmaps.size)
+    }
 }

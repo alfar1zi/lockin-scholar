@@ -354,6 +354,21 @@ fun RecapScreen(
 
                 IosSectionLabel("Bottleneck Utama")
                 Text(w.rootBottleneck, style = MaterialTheme.typography.titleMedium, color = LockInColors.Ink)
+                if (w.microInsights.isNotEmpty()) {
+                    IosSectionLabel("Cross-Check Detail (Pede, Hint, Miskonsepsi & Lisan)")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LockInColors.Bg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        w.microInsights.forEach { insight ->
+                            Text("• $insight", style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                        }
+                    }
+                }
                 w.recurringPatterns.forEach { pat ->
                     Text("• $pat", style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
                 }
@@ -362,6 +377,26 @@ fun RecapScreen(
                 }
                 if (w.crossSkillInsight.isNotBlank()) {
                     Text(w.crossSkillInsight, style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
+                }
+                if (w.targetScoreRoadmaps.isNotEmpty()) {
+                    IosSectionLabel("Roadmap Target Nilai Beasiswa")
+                    w.targetScoreRoadmaps.forEach { rm ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(LockInColors.AccentBg.copy(alpha = 0.65f))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(rm.targetName, style = MaterialTheme.typography.labelLarge, color = LockInColors.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(rm.currentEstimate, style = MaterialTheme.typography.labelSmall, color = LockInColors.AccentHi, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text("• ${rm.nextMilestone}", style = MaterialTheme.typography.bodySmall, color = LockInColors.Ink)
+                            Text("• ${rm.topTierPrescription}", style = MaterialTheme.typography.bodySmall, color = LockInColors.Muted)
+                        }
+                    }
                 }
 
                 LiquidGlassButton(

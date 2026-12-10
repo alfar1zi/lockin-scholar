@@ -19,7 +19,9 @@ data class DiagnosticResultSummary(
     val practiceSeeds: List<PracticeAttemptEntity>,
     val oralSeed: OralDrillRecordingEntity,
     val startingFocusTitle: String,
-    val startingFocusNote: String
+    val startingFocusNote: String,
+    val microFindings: List<String> = emptyList(),
+    val targetGapAdvice: List<String> = emptyList()
 )
 
 /**
@@ -119,16 +121,22 @@ object DiagnosticAssessmentEngine {
     fun evaluateDiagnostic(
         stemAnswers: Map<String, String>,
         writingDraft: String,
-        speakingLevelIndex: Int, // 0: terbata-bata/pemula, 1: pelan dengan kerangka, 2: lancar
-        nowEpoch: Long = System.currentTimeMillis()
+        speakingLevelIndex: Int, // 0: belum pernah/no clue, 1: tahu tapi grogi/hmm, 2: pelan dengan kerangka, 3: lancar
+        nowEpoch: Long = System.currentTimeMillis(),
+        stemConfidences: Map<String, LearnerConfidence> = emptyMap(),
+        stemDurationsSec: Map<String, Int> = emptyMap()
     ): DiagnosticResultSummary {
         val stemResults = stemProbes.map { probe ->
             val ans = stemAnswers[probe.id].orEmpty()
-            val eval = if (ans.isBlank()) {
-                AnswerEvaluation(false, null, "BELUM_TAHU", "Belum dijawab; sistem menjadwalkan dari pondasi awal.")
-            } else {
-                AnswerEvaluator.evaluate(probe.problem, ans, durationSeconds = 35)
-            }
+            val dur = (stemDurationsSec[probe.id] ?: 35).coerceIn(3, 600)
+            val conf = stemConfidences[probe.id] ?: if (ans.isBlank()) LearnerConfidence.SKIPPED else LearnerConfidence.CONFIDENT
+            val eval = AnswerEvaluator.evaluate(
+                problem = probe.problem,
+                userAnswer = ans,
+                durationSeconds = dur,
+                canvasErases = 0,
+                confidence = conf
+            )
             probe to eval
         }
 
@@ -140,6 +148,7 @@ object DiagnosticAssessmentEngine {
 
         val practiceSeeds = mutableListOf<PracticeAttemptEntity>()
         stemResults.forEachIndexed { idx, (probe, eval) ->
+            val dur = (stemDurationsSec[probe.id] ?: 35).coerceIn(3, 600)
             practiceSeeds.add(
                 PracticeAttemptEntity(
                     id = "diag_${probe.id}_${UUID.randomUUID().toString().take(6)}",
@@ -147,12 +156,12 @@ object DiagnosticAssessmentEngine {
                     topicLabel = probe.problem.topicLabel,
                     difficulty = "DIAGNOSTIC",
                     isCorrect = eval.isCorrect,
-                    durationSeconds = 35,
+                    durationSeconds = dur,
                     errorTag = eval.errorTag,
                     scratchpadStrokes = 0,
                     scratchpadErases = 0,
-                    detectedStepsCount = 1,
-                    recognizedWorkflowNote = "Tes Pemetaan Awal",
+                    detectedStepsCount = if (eval.confidenceQuad in setOf("BELUM_PERNAH", "KOSONG")) 0 else 1,
+                    recognizedWorkflowNote = "Tes Pemetaan Awal | QUAD:${eval.confidenceQuad}",
                     coachingTip = eval.diagnosticFeedback,
                     createdAtEpoch = nowEpoch - (stemProbes.size - idx) * 1000L
                 )
@@ -172,7 +181,7 @@ object DiagnosticAssessmentEngine {
                     scratchpadStrokes = writingEval.overallScore.coerceIn(20, 96),
                     scratchpadErases = writingEval.informalFlags.size,
                     detectedStepsCount = writingEval.paragraphCount,
-                    recognizedWorkflowNote = "Diagnostik Writing: ${writingEval.wordCount} kata | Band ~${writingEval.estimatedBand}",
+                    recognizedWorkflowNote = "Diagnostik Writing: ${writingEval.wordCount} kata | Band ~${writingEval.estimatedBand} | ${writingEval.weakTagCodes.joinToString(",")}",
                     coachingTip = writingEval.revisionActions.firstOrNull().orEmpty(),
                     createdAtEpoch = nowEpoch
                 )
@@ -186,21 +195,22 @@ object DiagnosticAssessmentEngine {
                     difficulty = "DIAGNOSTIC",
                     isCorrect = false,
                     durationSeconds = 30,
-                    errorTag = "WR_PARAGRAPH_STRUCTURE",
+                    errorTag = "BELUM_PERNAH",
                     scratchpadStrokes = 25,
                     scratchpadErases = 0,
                     detectedStepsCount = 0,
-                    recognizedWorkflowNote = "Diagnostik Writing: belum menulis",
-                    coachingTip = "Mulai dari kerangka 3 kalimat di tab Writing.",
+                    recognizedWorkflowNote = "Diagnostik Writing: belum menulis | WR_PARAGRAPH_STRUCTURE | QUAD:BELUM_PERNAH",
+                    coachingTip = "Mulai dari kerangka 3 kalimat di tab Writing dengan bantuan phrasebank.",
                     createdAtEpoch = nowEpoch
                 )
             )
         }
 
         val sp = when (speakingLevelIndex) {
-            2 -> SpeakingPreset("Lancar Terstruktur", 82, "SMOOTH", 0, 82, 24.0, "Pertahankan dinamika intonasi dan uji di IELTS Part 3 & Oral STEM.")
-            1 -> SpeakingPreset("Pelan dengan Kerangka", 58, "NEEDS_POLISH", 0, 62, 15.0, "Gunakan kerangka 3 baris dan frasa jembatan agar jeda ragu hilang.")
-            else -> SpeakingPreset("Pemula (Sering Terbata / Hmm)", 35, "PAUSED_5S", 2, 42, 10.0, "Mulai di Speaking Lab mode Terpandu: baca pelan kerangka 3 baris dan tahan 'hmm' dengan jeda napas 0.5 detik.")
+            3 -> SpeakingPreset("Lancar Terstruktur", 82, "7.0", "SMOOTH", 0, 82, 24.0, "SPK_SOLID", "Pertahankan dinamika intonasi dan uji di IELTS Part 3 & Oral STEM tanpa panduan.")
+            2 -> SpeakingPreset("Pelan dengan Kerangka", 60, "6.0", "NEEDS_POLISH", 0, 62, 15.0, "SPK_PACE", "Gunakan kerangka 3 baris dan frasa jembatan agar tempo bicara mengalir natural.")
+            1 -> SpeakingPreset("Tahu tapi Grogi / Banyak Hmm", 44, "5.0", "PAUSED_5S", 1, 50, 12.0, "SPK_FILLER_STUMBLE", "Paham materi tapi belum pede bicara. Latih Silent Breath Reset + 3 frasa jembatan anti-hmm.")
+            else -> SpeakingPreset("Belum Terbiasa / No Clue", 30, "4.5", "PAUSED_5S", 2, 38, 10.0, "SPK_ZERO_EXPOSURE", "Mulai dari Mode Terpandu di Speaking Lab: baca lantang 3 baris kerangka 15-20 detik dulu agar otot bicara terbiasa.")
         }
 
         val oralSeed = OralDrillRecordingEntity(
@@ -210,33 +220,78 @@ object DiagnosticAssessmentEngine {
             filePath = "",
             durationSeconds = 20,
             pausesOver5Sec = sp.pausesOver5,
-            longestPauseSec = if (speakingLevelIndex == 0) 5.2 else 1.8,
+            longestPauseSec = if (speakingLevelIndex <= 1) 5.2 else 1.8,
             avgRmsDb = -26.0,
-            voicedRatio = if (speakingLevelIndex == 0) 0.42f else if (speakingLevelIndex == 1) 0.62f else 0.78f,
-            speechRateSps = if (speakingLevelIndex == 0) 1.7f else if (speakingLevelIndex == 1) 2.3f else 3.0f,
+            voicedRatio = if (speakingLevelIndex == 0) 0.36f else if (speakingLevelIndex == 1) 0.48f else if (speakingLevelIndex == 2) 0.64f else 0.78f,
+            speechRateSps = if (speakingLevelIndex <= 1) 1.7f else if (speakingLevelIndex == 2) 2.3f else 3.0f,
             pitchVarianceHz = sp.pitchVarHz,
             structureScore = sp.structureScore,
             weaknessTags = "Kalibrasi Awal: ${sp.label}",
             coachingAdvice = sp.advice,
             selfRating = sp.rating,
-            createdAtEpoch = nowEpoch
+            createdAtEpoch = nowEpoch,
+            overallScore = sp.score,
+            estimatedBand = sp.bandLabel,
+            primaryWeaknessTag = sp.primaryTag
         )
 
-        // Pick clearest starting recommendation
-        val algOk = stemResults[0].second.isCorrect
+        // Detailed micro-findings across all diagnostic probes (Zero-Clue, Confidence Gap, Hidden Misconceptions, Writing & Speaking)
+        val microFindings = buildList {
+            val zeroClueNames = stemResults.filter { it.second.confidenceQuad in setOf("BELUM_PERNAH", "KOSONG") }
+                .map { it.first.problem.topicLabel.removePrefix("Diagnostik ").trim() }
+            if (zeroClueNames.isNotEmpty()) {
+                add("Belum pernah / No clue pada ${zeroClueNames.joinToString(", ")}: sistem mengaktifkan Mode Fondasi Nol (buka konsep dasar + Hint 1-3 penuh).")
+            }
+            val unsureRight = stemResults.filter { it.second.confidenceQuad == "RAGU_TAPI_BENAR" }
+                .map { it.first.problem.topicLabel.removePrefix("Diagnostik ").trim() }
+            if (unsureRight.isNotEmpty()) {
+                add("Tahu tapi kurang pede pada ${unsureRight.joinToString(", ")}: jawabanmu sebenarnya BENAR! Latih refleks mandiri tanpa Hint agar percaya diri.")
+            }
+            val hiddenMiscon = stemResults.filter { it.second.confidenceQuad == "YAKIN_TAPI_SALAH" }
+                .map { "${it.first.problem.topicLabel.removePrefix("Diagnostik ").trim()} (${it.second.errorTag.replace('_', ' ')})" }
+            if (hiddenMiscon.isNotEmpty()) {
+                add("Miskonsepsi tersembunyi (yakin tapi salah): ${hiddenMiscon.joinToString(", ")}. Ini diprioritaskan pertama agar tidak terbawa ke ujian.")
+            }
+            stemResults.filter { it.second.isCorrect && it.second.processInefficiencies.isNotEmpty() }.forEach { (probe, eval) ->
+                add("${probe.problem.topicLabel.removePrefix("Diagnostik ").trim()}: ${eval.processInefficiencies.first()}")
+            }
+            if (writingEval.wordCount == 0) {
+                add("Academic Writing belum diisi: sistem membuka kerangka 3 kalimat + phrasebank siap ketuk di tab Writing.")
+            } else if (writingEval.microInefficiencies.isNotEmpty()) {
+                add("Writing (Band ~${writingEval.estimatedBand}): ${writingEval.microInefficiencies.first()}")
+            }
+        }
+
+        val targetGapAdvice = buildList {
+            val stemCorrect = stemResults.count { it.second.isCorrect }
+            add(
+                if (stemCorrect <= 1) {
+                    "Debrecen / MEXT STEM: mulai terstruktur dari Blok 1 (Aljabar) Lv 1 Fondasi. Untuk lolos >=60%, tuntaskan Blok 1-3 Lv 1-2; untuk >75% (Tahun 1 langsung), kejar Blok 1-4 Lv 3 Tricky."
+                } else {
+                    "Debrecen / MEXT STEM ($stemCorrect/4 tepat): kunci Lv 1-2 Blok 1 dulu agar blok lanjut terbuka, lalu dorong Lv 3 Tricky + kecepatan <=45d/soal untuk tembus >75%."
+                }
+            )
+            add("Speaking (${sp.label}, ~Band ${sp.bandLabel}): ${sp.advice}")
+            writingEval.targetBandRoadmap.firstOrNull()?.let { add("Writing: $it") }
+        }
+
+        // Pick clearest starting recommendation (always respects sequential Blok 1 progression!)
+        val algEval = stemResults[0].second
         val physOk = stemResults[2].second.isCorrect
         val calcOk = stemResults[1].second.isCorrect
         val (startTitle, startNote) = when {
-            !algOk -> "Mulai dari Aljabar Dasar + Speaking Terpandu" to
-                "Aljabar adalah prasyarat utama Kalkulus & Fisika. Sistem membuka tangga Hint 3 tingkat di tab Soal dan kerangka bicara 3 baris di Speaking."
-            !physOk -> "Perkuat Fisika Dasar & Kontrol + Writing" to
-                "Pondasi Aljabar sudah bagus. Fokuskan latihan awal ke Fisika Mekanika/Kontrol sambil melatih complex sentences di tab Writing."
-            !calcOk -> "Masuk ke Kalkulus & Fungsi + Oral STEM" to
-                "Aljabar dan Fisika sudah aman. Dorong Kalkulus di tab Soal lalu jelaskan langkah turunanmu di Speaking Lab."
-            writingEval.overallScore < 65 -> "Prioritas Academic Writing & Speaking IELTS" to
-                "Pondasi STEM sudah kuat. Dorong Writing (${writingEval.subSkills.firstOrNull { it.status == "KURANG" }?.title ?: "Struktur"}) dan Speaking untuk menaikkan IELTS."
-            else -> "Siap Speed Drill STEM & Riset Akademik" to
-                "Semua pondasi awal kuat. Fokus ke kecepatan <45 detik/soal, Oral STEM tanpa kerangka, dan esai IELTS Band 7+."
+            !algEval.isCorrect -> "Mulai dari Blok 1 (Aljabar Lv 1 Fondasi) + Speaking Terpandu" to
+                "Aljabar adalah pintu pembuka seluruh blok lanjut & Fisika. Sistem membuka tangga Hint 3 tingkat di tab Soal dan kerangka bicara 3 baris di Speaking."
+            algEval.confidenceQuad == "RAGU_TAPI_BENAR" -> "Kuatkan Percaya Diri Blok 1 (Aljabar) + Oral 15 Detik" to
+                "Jawaban Aljabarmu benar meski sempat ragu. Selesaikan 3 soal Lv 1 tanpa ragu untuk membuka Fisika & Lv 2, lalu jelaskan lisan 15 detik."
+            !physOk -> "Tuntaskan Blok 1 Lv 1 -> Buka Fisika Dasar + Writing" to
+                "Dasar Aljabar sudah bagus. Selesaikan 3 soal Lv 1 Aljabar agar Fisika langsung terbuka sambil melatih complex sentences di tab Writing."
+            !calcOk -> "Naik Bertahap Blok 1 -> 2 -> 3 -> 4 (Kalkulus) + Oral STEM" to
+                "Aljabar dan Fisika sudah aman. Sistem membimbing bertahap per level agar saat masuk Kalkulus fondasi fungsi & trigonometrimu tidak bolong."
+            writingEval.overallScore < 65 -> "Prioritas Academic Writing & Speaking IELTS + Push Lv 3 Tricky" to
+                "Pondasi STEM sudah kuat. Dorong Writing (${writingEval.subSkills.firstOrNull { it.status == "KURANG" }?.title ?: "Struktur"}) dan Speaking untuk menaikkan IELTS ke 7.0."
+            else -> "Siap Push Lv 3 Tricky, Lv 4 Master & IELTS Band 7+" to
+                "Semua pondasi awal kuat. Selesaikan gerbang Lv 1-2 cepat untuk masuk soal Tricky/Master (<45d/soal) dan esai riset Band 7+."
         }
 
         return DiagnosticResultSummary(
@@ -247,17 +302,21 @@ object DiagnosticAssessmentEngine {
             practiceSeeds = practiceSeeds,
             oralSeed = oralSeed,
             startingFocusTitle = startTitle,
-            startingFocusNote = startNote
+            startingFocusNote = startNote,
+            microFindings = microFindings,
+            targetGapAdvice = targetGapAdvice
         )
     }
 
     private data class SpeakingPreset(
         val label: String,
         val score: Int,
+        val bandLabel: String,
         val rating: String,
         val pausesOver5: Int,
         val structureScore: Int,
         val pitchVarHz: Double,
+        val primaryTag: String,
         val advice: String
     )
 }

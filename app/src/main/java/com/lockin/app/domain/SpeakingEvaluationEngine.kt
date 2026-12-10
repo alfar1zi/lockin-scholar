@@ -21,7 +21,9 @@ data class SpeakingFullAudit(
     val matchedTopicKeywords: List<String>,
     val subSkills: List<SpeakingSubSkillDiagnosis>,
     val primaryWeaknessTag: String,
-    val summaryAdvice: String
+    val summaryAdvice: String,
+    val microInefficiencies: List<String> = emptyList(),
+    val targetBandRoadmap: List<String> = emptyList()
 )
 
 /**
@@ -307,8 +309,40 @@ object SpeakingEvaluationEngine {
         val band = ((rawBand * 2.0).roundToInt() / 2.0).coerceIn(4.0, 8.0)
 
         val primaryWeak = subSkills.firstOrNull { it.status == "KURANG" }
+        val microIneffs = buildList {
+            // Catch micro-flaws EVEN when speaking is broadly solid ("benar/lancar tapi masih ada detail kurang efektif")
+            subSkills.filter { it.status == "CUKUP" }.forEach { s ->
+                add("${s.title} (${s.metricLabel}): ${s.diagnosis}")
+            }
+            if (dsp.pausesOver3Sec > 0 && dsp.pausesOver5Sec == 0) {
+                add("Tidak ada jeda mati >5d, tapi masih ada ${dsp.pausesOver3Sec}x jeda ragu 3-5d; isi dengan frasa jembatan.")
+            }
+            if (dsp.startDelaySec in 2.6..4.5) {
+                add("Mulai bicara agak lambat (${"%.1f".format(dsp.startDelaySec)}d); biasakan buka kalimat dalam <=2 detik.")
+            }
+            if (dsp.pitchVarianceHz in 12.0..17.0) {
+                add("Nada cukup aman (${dsp.pitchVarianceHz.roundToInt()} Hz), tapi naikkan aksen ke >20 Hz pada angka & kesimpulan agar terdengar lebih yakin.")
+            }
+        }.distinct().take(4)
+
+        val roadmap = buildList {
+            if (band < 6.5) {
+                add("Untuk naik ke Band 6.5 (Lolos Kampus): nol jeda mati >5d, mulai bicara <=3d, dan wajib pakai 2 penanda arah ('First... Therefore...').")
+            } else {
+                add("Band 6.5 sudah terlampaui (~Band $band). Jaga konsistensi tanpa panduan kerangka.")
+            }
+            if (band < 7.5) {
+                val blockers = subSkills.filter { it.status != "KUAT" }.take(2).joinToString(" & ") { it.title }
+                    .ifBlank { "variasi intonasi F0 >22 Hz & 0 filler panjang" }
+                add("Untuk tembus Band 7.0-7.5 (Kompetitif Beasiswa): naikkan $blockers + jelaskan contoh teknis tanpa terbata.")
+            } else {
+                add("Level Band 7.5+ tercapai! Tantang dirimu di pertanyaan jebakan wawancara (Part 3 / Debrecen Oral) dengan durasi 60-90 detik penuh.")
+            }
+        }
+
         val advice = primaryWeak?.let { "${it.title}: ${it.howToFix}" }
-            ?: "Performa Speaking solid (~Band $band). Tantang dirimu menjawab tanpa membuka panduan."
+            ?: microIneffs.firstOrNull()?.let { "Sudah solid (~Band $band), tetapi masih bisa dipoles: $it" }
+            ?: "Performa Speaking sangat kuat (~Band $band). Tantang dirimu menjawab tanpa membuka panduan."
 
         return SpeakingFullAudit(
             overallScore = overall,
@@ -320,7 +354,9 @@ object SpeakingEvaluationEngine {
             matchedTopicKeywords = matchedKeywords,
             subSkills = subSkills,
             primaryWeaknessTag = primaryWeak?.code ?: "SPK_SOLID",
-            summaryAdvice = advice
+            summaryAdvice = advice,
+            microInefficiencies = microIneffs,
+            targetBandRoadmap = roadmap
         )
     }
 }

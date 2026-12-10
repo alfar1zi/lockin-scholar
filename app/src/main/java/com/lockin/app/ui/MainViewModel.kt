@@ -33,6 +33,7 @@ import com.lockin.app.domain.DailySchedulePlanner
 import com.lockin.app.domain.DynamicApplicantProfile
 import com.lockin.app.domain.DynamicProfileEvaluator
 import com.lockin.app.domain.EvaluatedScholarship
+import com.lockin.app.domain.LearnerConfidence
 import com.lockin.app.domain.MasteryLevel
 import com.lockin.app.domain.NextActionRecommendation
 import com.lockin.app.domain.PracticeProblem
@@ -847,13 +848,17 @@ class MainViewModel(
         problem: PracticeProblem,
         userAnswer: String,
         durationSeconds: Int = 30,
-        canvasAnalysis: ScratchpadAnalysisResult? = null
+        canvasAnalysis: ScratchpadAnalysisResult? = null,
+        confidence: LearnerConfidence = LearnerConfidence.CONFIDENT,
+        hintsUsed: Int = 0
     ): Boolean {
         val eval = AnswerEvaluator.evaluate(
             problem = problem,
             userAnswer = userAnswer,
             durationSeconds = durationSeconds,
-            canvasErases = canvasAnalysis?.erasesCount ?: 0
+            canvasErases = canvasAnalysis?.erasesCount ?: 0,
+            confidence = confidence,
+            hintsUsed = hintsUsed
         )
         _lastPracticeEval.value = eval
         _lastLevelUpEvent.value = null
@@ -870,6 +875,11 @@ class MainViewModel(
         val prevSkill = prevPlan.skillStates.firstOrNull { it.nodeId == problem.nodeId }
         val prevUnlockedBlocks = prevPlan.skillStates.filter { it.prerequisitesMet }.map { it.nodeId }.toSet()
         val nowEpoch = System.currentTimeMillis()
+        val metaNote = buildList {
+            canvasAnalysis?.recognizedText?.takeIf { it.isNotBlank() }?.let { add(it) }
+            if (eval.confidenceQuad.isNotBlank()) add("QUAD:${eval.confidenceQuad}")
+            if (hintsUsed > 0) add("HINTS:$hintsUsed")
+        }.joinToString(" | ")
         val newAttempt = PracticeAttemptEntity(
             id = "att_${UUID.randomUUID().toString().take(8)}",
             nodeId = problem.nodeId,
@@ -881,7 +891,7 @@ class MainViewModel(
             scratchpadStrokes = canvasAnalysis?.strokesCount ?: 0,
             scratchpadErases = canvasAnalysis?.erasesCount ?: 0,
             detectedStepsCount = canvasAnalysis?.detectedStepsCount ?: 0,
-            recognizedWorkflowNote = canvasAnalysis?.recognizedText.orEmpty(),
+            recognizedWorkflowNote = metaNote,
             coachingTip = tip,
             createdAtEpoch = nowEpoch
         )

@@ -5,11 +5,21 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sqrt
 
+enum class LearnerConfidence(val code: String, val label: String) {
+    CONFIDENT("YAKIN", "Yakin"),
+    UNSURE("RAGU", "Ragu / Ga Pede"),
+    NO_CLUE("BELUM_PERNAH", "Belum Pernah / No Clue"),
+    SKIPPED("KOSONG", "Lewati / Kosong")
+}
+
 data class AnswerEvaluation(
     val isCorrect: Boolean,
     val parsedValue: Double? = null,
     val errorTag: String,
-    val diagnosticFeedback: String
+    val diagnosticFeedback: String,
+    val confidenceQuad: String = "",
+    val processInefficiencies: List<String> = emptyList(),
+    val nextTargetPrescription: String = ""
 )
 
 /**
@@ -25,14 +35,29 @@ object AnswerEvaluator {
         problem: PracticeProblem,
         userAnswer: String,
         durationSeconds: Int,
-        canvasErases: Int = 0
+        canvasErases: Int = 0,
+        confidence: LearnerConfidence = LearnerConfidence.CONFIDENT,
+        hintsUsed: Int = 0
     ): AnswerEvaluation {
         val raw = userAnswer.trim()
-        if (raw.isBlank()) {
+        if (confidence == LearnerConfidence.NO_CLUE) {
             return AnswerEvaluation(
                 isCorrect = false,
-                errorTag = "KOSONG",
-                diagnosticFeedback = "Masukkan jawaban numerik/pecahan atau kalimat logika terlebih dahulu."
+                errorTag = "BELUM_PERNAH",
+                diagnosticFeedback = "Belum pernah dipelajari / no clue. Tidak apa-apa: sistem otomatis mengaktifkan mode Fondasi Nol (buka konsep dasar + Hint 1-3 dulu sebelum latihan mandiri).",
+                confidenceQuad = "BELUM_PERNAH",
+                processInefficiencies = listOf("Materi ini belum punya fondasi awal di memori."),
+                nextTargetPrescription = "Pelajari 3 langkah solusi di bawah perlahan, lalu ulang 1 soal setara di Lv 1 dengan Hint 1 terbuka."
+            )
+        }
+        if (raw.isBlank() || confidence == LearnerConfidence.SKIPPED) {
+            return AnswerEvaluation(
+                isCorrect = false,
+                errorTag = "BELUM_TAHU",
+                diagnosticFeedback = "Belum dijawab / lupa rumus. Sistem menandai celah dasar di bagian ini tanpa hukuman, agar soal berikutnya mulai dengan panduan langkah pertama.",
+                confidenceQuad = "KOSONG",
+                processInefficiencies = listOf("Belum mencoba langkah awal pada soal ini."),
+                nextTargetPrescription = "Tulis rumus utama di baris pertama Canvas meski belum tahu angka akhirnya."
             )
         }
 
@@ -43,75 +68,142 @@ object AnswerEvaluator {
                 return AnswerEvaluation(
                     isCorrect = false,
                     errorTag = "FORMAT_JAWABAN",
-                    diagnosticFeedback = "Format angka tidak terbaca ('$raw'). Tulis angka/ekspresi seperti '5', '3/2', 'sqrt(9)', atau '1.5'."
+                    diagnosticFeedback = "Format angka tidak terbaca ('$raw'). Tulis angka/ekspresi seperti '5', '3/2', 'sqrt(9)', atau '1.5'.",
+                    confidenceQuad = if (confidence == LearnerConfidence.UNSURE) "RAGU_DAN_SALAH" else "YAKIN_TAPI_SALAH",
+                    nextTargetPrescription = "Tulis hasil akhir dalam bentuk angka bersih, pecahan 'a/b', atau desimal."
                 )
             }
 
             val tol = maxOf(0.02, abs(expected) * 0.01)
             if (abs(parsed - expected) <= tol) {
+                val ineffs = buildList {
+                    if (confidence == LearnerConfidence.UNSURE) {
+                        add("Tahu tapi kurang pede: jawabanmu BENAR, namun kamu merasa ragu saat mengirim.")
+                    }
+                    if (hintsUsed >= 2) {
+                        add("Ketergantungan Hint: masih membuka $hintsUsed Hint sebelum ketemu hasil akhir.")
+                    }
+                    if (durationSeconds > 55) {
+                        add("Tempo masih lambat (${durationSeconds}d vs target ujian <=45d).")
+                    }
+                    if (canvasErases >= 3) {
+                        add("Banyak coret/hapus ulang di Canvas (${canvasErases}x): rencana langkah awal belum rapi.")
+                    }
+                    val isUnsimplified = (raw.contains("+") || raw.contains("*") || raw.contains("/") || raw.contains("^")) &&
+                        abs(expected - kotlin.math.round(expected)) <= 1e-6
+                    if (isUnsimplified) {
+                        add("Bentuk akhir belum disederhanakan ('$raw' bisa ditulis bersih sebagai '${kotlin.math.round(expected).toInt()}').")
+                    }
+                }
                 val tag = when {
+                    confidence == LearnerConfidence.UNSURE -> "RAGU_TAPI_BENAR"
+                    hintsUsed >= 2 -> "BENAR_PAKAI_HINT"
                     durationSeconds > 65 -> "LAMBAT_TAPI_BENAR"
                     canvasErases >= 4 -> "BENAR_BANYAK_HAPUS"
                     else -> "LANCAR"
                 }
+                val quad = if (confidence == LearnerConfidence.UNSURE) "RAGU_TAPI_BENAR" else "YAKIN_BENAR"
                 val note = when (tag) {
-                    "LAMBAT_TAPI_BENAR" -> "Benar (${durationSeconds}d), tetapi masih di atas target 45 detik."
-                    "BENAR_BANYAK_HAPUS" -> "Benar, namun ada ${canvasErases}x hapus ulang di Canvas."
-                    else -> "Tepat dan cepat (${durationSeconds}d)."
+                    "RAGU_TAPI_BENAR" -> "Jawabanmu BENAR, tapi kamu masih kurang pede! Konsepnya sebenarnya sudah ada di kepalamu; yang kurang hanya refleks & validasi diri."
+                    "BENAR_PAKAI_HINT" -> "Benar, tetapi masih terbantu $hintsUsed Hint. Coba soal setara berikutnya tanpa membuka Hint untuk menguji memori aktif."
+                    "LAMBAT_TAPI_BENAR" -> "Benar (${durationSeconds}d), tetapi masih di atas target 45 detik. Biasakan potong langkah hitung yang berulang."
+                    "BENAR_BANYAK_HAPUS" -> "Benar, namun ada ${canvasErases}x hapus ulang di Canvas. Susun rumus inti di baris 1 sebelum mulai menghitung."
+                    else -> if (ineffs.isEmpty()) "Tepat, yakin, dan efisien (${durationSeconds}d)." else "Benar (${durationSeconds}d), dengan ${ineffs.size} catatan efisiensi proses."
                 }
-                return AnswerEvaluation(true, parsed, tag, note)
+                val targetNext = when {
+                    confidence == LearnerConfidence.UNSURE -> "Untuk menghilangkan ragu: kerjakan 2 soal setara tanpa Hint lalu jelaskan langkahnya 15 detik di Speaking Lab."
+                    hintsUsed >= 2 -> "Untuk siap naik level: tuntaskan minimal 2 soal beruntun dengan 0 Hint."
+                    durationSeconds > 55 -> "Untuk tembus >75% Debrecen / MEXT: turunkan waktu pengerjaan ke <=45 detik pada pola ini."
+                    else -> "Pertahankan ritme <45 detik & coba jelaskan solusinya dalam bahasa Inggris di Speaking Lab."
+                }
+                return AnswerEvaluation(true, parsed, tag, note, quad, ineffs, targetNext)
             }
 
             // Classify exact mathematical mistake signature
-            val errTag: String
+            val rawErrTag: String
             val diag: String
             when {
                 abs(expected) > 0.01 && abs(parsed + expected) <= tol -> {
-                    errTag = "SALAH_TANDA"
+                    rawErrTag = "SALAH_TANDA"
                     diag = "Nilai magnitudo tepat tetapi tanda terbalik (terbaca $parsed, seharusnya $expected). Periksa minus pada pemindahan ruas."
                 }
                 abs(parsed) > 0.01 && abs(expected) > 0.01 && abs(parsed - (1.0 / expected)) <= 0.03 -> {
-                    errTag = "TERBALIK_RASIO"
+                    rawErrTag = "TERBALIK_RASIO"
                     diag = "Rasio terbalik (1/nilai target: terbaca $parsed vs $expected). Cek pembilang/penyebut atau sin/cos."
                 }
                 abs(expected) > 0.01 && (abs(parsed - expected * 2.0) <= tol || abs(parsed - expected / 2.0) <= tol) -> {
-                    errTag = "FAKTOR_DUA"
+                    rawErrTag = "FAKTOR_DUA"
                     diag = "Meleset faktor 2x / 1/2 (terbaca $parsed vs $expected). Cek koefisien 2a atau rumus 1/2."
                 }
                 abs(expected) > 0.01 && (abs(parsed - expected * 10.0) <= tol * 10.0 || abs(parsed - expected / 10.0) <= tol) -> {
-                    errTag = "SALAH_DESIMAL_10X"
+                    rawErrTag = "SALAH_DESIMAL_10X"
                     diag = "Meleset faktor 10x / letak koma desimal (terbaca $parsed vs $expected). Periksa konversi satuan atau pangkat 10."
                 }
                 abs(parsed - expected) <= maxOf(1.5, abs(expected) * 0.15) -> {
-                    errTag = "SELISIH_HITUNG"
+                    rawErrTag = "SELISIH_HITUNG"
                     diag = "Pendekatan hampir benar (terbaca $parsed, target $expected). Terjadi salah hitung aritmetika di langkah akhir."
                 }
                 durationSeconds < 12 -> {
-                    errTag = "TERBURU_BURU"
+                    rawErrTag = "TERBURU_BURU"
                     diag = "Terjawab dalam ${durationSeconds}d tetapi belum tepat. Cek ulang rumus sebelum submit."
                 }
                 else -> {
-                    errTag = "KONSEP_ATURAN"
+                    rawErrTag = "KONSEP_ATURAN"
                     diag = "Belum tepat ($parsed vs $expected). Tinjau rumus inti dan tulis langkah per baris di Canvas."
                 }
             }
-            return AnswerEvaluation(false, parsed, errTag, diag)
+            val isHiddenMisconception = confidence == LearnerConfidence.CONFIDENT &&
+                rawErrTag in setOf("SALAH_TANDA", "TERBALIK_RASIO", "FAKTOR_DUA", "KONSEP_ATURAN")
+            val quad = if (confidence == LearnerConfidence.CONFIDENT) "YAKIN_TAPI_SALAH" else "RAGU_DAN_SALAH"
+            val finalDiag = if (isHiddenMisconception) {
+                "MISKONSEPSI TERSEMBUNYI (Yakin tapi Salah): $diag"
+            } else diag
+            val ineffs = buildList {
+                if (isHiddenMisconception) add("Miskonsepsi tingkat tinggi: terasa yakin saat menjawab padahal meleset pada $rawErrTag.")
+                if (durationSeconds < 12) add("Menjawab terlalu cepat (${durationSeconds}d) tanpa cek substitusi balik.")
+                if (canvasErases >= 3) add("Terjadi ${canvasErases}x hapus ulang di Canvas sebelum menyerah.")
+            }
+            val targetNext = when (rawErrTag) {
+                "SALAH_TANDA" -> "Biasakan 5 detik cek tanda (+/-) di setiap perpindahan suku sebelum klik Periksa."
+                "TERBALIK_RASIO", "FAKTOR_DUA" -> "Tulis rumus lengkap dengan variabel (bukan langsung angka) di baris 1 Canvas."
+                else -> "Baca langkah 1-2 di bawah, klik 'Ulang Pola', lalu selesaikan 1 soal setara sampai tuntas."
+            }
+            return AnswerEvaluation(false, parsed, rawErrTag, finalDiag, quad, ineffs, targetNext)
         }
 
         // Non-numeric / logic propositions evaluated semantically (not naive substring matching)
         val matched = evaluateLogicProposition(problem, raw)
+        val ineffs = buildList {
+            if (matched && confidence == LearnerConfidence.UNSURE) add("Tahu tapi kurang pede: logika benar, tapi kamu masih ragu.")
+            if (matched && hintsUsed >= 2) add("Benar dengan bantuan $hintsUsed Hint; latih 1 soal lagi tanpa Hint.")
+            if (matched && durationSeconds > 55) add("Benar, tapi masih butuh ${durationSeconds}d (target <=45d).")
+        }
         val tag = when {
+            matched && confidence == LearnerConfidence.UNSURE -> "RAGU_TAPI_BENAR"
+            matched && hintsUsed >= 2 -> "BENAR_PAKAI_HINT"
             matched && durationSeconds > 65 -> "LAMBAT_TAPI_BENAR"
             matched -> "LANCAR"
             durationSeconds < 12 -> "TERBURU_BURU"
             else -> "KONSEP_LOGIKA"
         }
-        val msg = if (matched) {
-            "Pernyataan logika tepat."
-        } else {
-            "Ekuivalensi atau negasi logika belum tepat. Cek arah implikasi (~Q -> ~P) dan negasi kuantor/predikat (mis. <= 0)."
+        val quad = when {
+            matched && confidence == LearnerConfidence.UNSURE -> "RAGU_TAPI_BENAR"
+            matched -> "YAKIN_BENAR"
+            confidence == LearnerConfidence.CONFIDENT -> "YAKIN_TAPI_SALAH"
+            else -> "RAGU_DAN_SALAH"
         }
-        return AnswerEvaluation(matched, null, tag, msg)
+        val msg = when {
+            matched && confidence == LearnerConfidence.UNSURE -> "Pernyataan logika BENAR, meski kamu sempat ragu. Percayai aturan ekuivalensinya!"
+            matched -> "Pernyataan logika tepat."
+            confidence == LearnerConfidence.CONFIDENT -> "MISKONSEPSI TERSEMBUNYI (Yakin tapi Salah): ekuivalensi/negasi logika belum tepat. Cek arah (~Q -> ~P), De Morgan (~P atau ~Q), atau syarat cukup vs perlu."
+            else -> "Ekuivalensi atau negasi logika belum tepat. Cek arah implikasi (~Q -> ~P), Hukum De Morgan (~P atau ~Q), dan negasi kuantor (<= 0)."
+        }
+        val targetNext = if (matched) {
+            "Coba ucapkan pernyataan logika ini dalam bahasa Inggris ('If not Q, then not P') di Speaking Lab."
+        } else {
+            "Tulis tabel kebenaran P dan Q singkat (2x2) agar tidak tertukar antara kontraposisi, konvers, dan invers."
+        }
+        return AnswerEvaluation(matched, null, tag, msg, quad, ineffs, targetNext)
     }
 
     /**
@@ -156,6 +248,27 @@ object AnswerEvaluator {
                 canonical.contains("not f(x) > 0")
             val assertsUnnegatedPositive = !hasNegatedPredicate && (canonical.contains("> 0") || canonical.contains(">0"))
             return hasExistential && hasNegatedPredicate && !assertsUnnegatedPositive
+        }
+
+        // De Morgan's law semantic check: ~(P and Q) <=> ~P or ~Q
+        val isDeMorgan = acceptedCanonical.any { it.contains("~p or ~q") || it.contains("~p atau ~q") }
+        if (isDeMorgan) {
+            val hasOr = Regex("\\b(atau|or)\\b|\\|\\||\\u2228").containsMatchIn(canonical)
+            val hasAndOnly = Regex("\\b(dan|and)\\b|&&|\\u2227").containsMatchIn(canonical) && !hasOr
+            if (hasAndOnly) return false
+            val symbolicMatch = hasOr && canonical.contains("~p") && canonical.contains("~q")
+            val proseMatch = hasOr &&
+                (canonical.contains("tidak aktif") || canonical.contains("mati") || canonical.contains("nonaktif")) &&
+                (canonical.contains("tidak penuh") || canonical.contains("kosong") || canonical.contains("belum penuh"))
+            if (symbolicMatch || proseMatch) return true
+        }
+
+        // Necessary vs Sufficient condition semantic check
+        val isSufficient = acceptedCanonical.any { it == "cukup" || it == "sufficient" }
+        if (isSufficient) {
+            val saysSufficient = Regex("\\b(cukup|sufficient)\\b").containsMatchIn(canonical)
+            val saysNecessary = Regex("\\b(perlu|necessary)\\b").containsMatchIn(canonical)
+            if (saysSufficient && !saysNecessary) return true
         }
 
         // General non-logic text fallback: require exact normalized match or whole-clause containment when >= 12 chars
